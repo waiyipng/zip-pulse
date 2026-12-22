@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZIP Pulse – live public info for any US zip code</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{--bg:#0e1116;--card:#171c24;--line:#262d38;--txt:#e6eaf0;--mute:#8b96a6;--acc:#4da3ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  a{color:var(--acc);text-decoration:none} a:hover{text-decoration:underline}
+  header{position:sticky;top:0;z-index:20;background:#0e1116ee;backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  h1{font-size:18px;margin:0;letter-spacing:.3px} h1 span{color:var(--acc)}
+  form{display:flex;gap:8px}
+  input,select,button{background:#0b0e13;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
+  input#zip{width:120px;font-size:16px;letter-spacing:2px}
+  button{cursor:pointer;background:var(--acc);color:#04111f;border:0;font-weight:600} button.ghost{background:#0b0e13;color:var(--txt);border:1px solid var(--line);font-weight:500}
+  #place{font-size:16px;font-weight:600} #stamp{color:var(--mute);margin-left:auto;font-size:12px}
+  main{padding:16px 20px 40px;display:grid;grid-template-columns:repeat(12,1fr);gap:16px;max-width:1500px;margin:auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+  .card h2{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--mute);display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .s4{grid-column:span 4}.s5{grid-column:span 5}.s6{grid-column:span 6}.s7{grid-column:span 7}.s8{grid-column:span 8}.s12{grid-column:span 12}
+  @media(max-width:1000px){.s4,.s5,.s6,.s7,.s8{grid-column:span 12}}
+  .big{font-size:52px;font-weight:300;line-height:1} .row{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-top:12px}
+  .kv div{background:#0f1319;border-radius:8px;padding:8px 10px} .kv b{display:block;font-size:16px} .kv small{color:var(--mute)}
+  .alert{border-left:4px solid var(--warn);background:#2a2110;padding:8px 10px;border-radius:6px;margin-bottom:8px}
+  .alert.sev{border-color:var(--bad);background:#2b1517} .alert summary{cursor:pointer;font-weight:600} .alert p{margin:6px 0 0;color:#cbd2dc;white-space:pre-wrap;font-size:12px}
+  .ok{color:var(--ok)} .mute{color:var(--mute)} .err{color:var(--bad)}
+  .days{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .day{background:#0f1319;border-radius:8px;padding:8px 10px} .day b{display:block} .day .t{font-size:18px}
+  .news li{padding:8px 0;border-bottom:1px solid var(--line);list-style:none} .news ul{margin:0;padding:0;max-height:430px;overflow:auto}
+  .news small{color:var(--mute)}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px} .tabs button{padding:4px 10px;font-size:12px;background:#0b0e13;color:var(--txt);border:1px solid var(--line);font-weight:500} .tabs button.on{background:var(--acc);color:#04111f}
+  .frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden} .frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  #traffic{aspect-ratio:4/3} #map{height:320px;border-radius:8px}
+  svg text{fill:var(--mute);font-size:10px}
+  .links{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px} .links a{display:block;background:#0f1319;border:1px solid var(--line);border-radius:8px;padding:8px 10px} .links small{display:block;color:var(--mute)}
+  .aqi{display:inline-block;padding:2px 8px;border-radius:99px;color:#04111f;font-weight:700}
+  table{width:100%;border-collapse:collapse} td{padding:4px 0;border-bottom:1px solid var(--line)} td:last-child{text-align:right;font-weight:600}
+  #empty{grid-column:span 12;text-align:center;padding:80px 0;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ZIP <span>Pulse</span></h1>
+  <form id="f"><input id="zip" inputmode="numeric" maxlength="5" placeholder="94103" autocomplete="off"><button>Go</button></form>
+  <span id="place"></span>
+  <button class="ghost" id="refresh" title="Refresh all panels">↻ Refresh</button>
+  <span id="stamp"></span>
+</header>
+<main id="main"><div id="empty">Enter a 5-digit US zip code to load weather, traffic, news, live streams and local facts.</div></main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const j = async (url, opt) => { const r = await fetch(url, opt); if (!r.ok) throw new Error(r.status + ' ' + url.split('/')[2]); return r.json(); };
+const ago = d => { const m = Math.max(0, (Date.now() - new Date(d)) / 6e4); return m < 60 ? Math.round(m) + 'm ago' : m < 1440 ? Math.round(m / 60) + 'h ago' : Math.round(m / 1440) + 'd ago'; };
+const REFRESH_MS = { weather: 10 * 60e3, news: 5 * 60e3, quakes: 15 * 60e3 };
+const WMO = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Rime fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Showers',81:'Showers',82:'Violent showers',85:'Snow showers',86:'Snow showers',95:'Thunderstorm',96:'Thunderstorm, hail',99:'Thunderstorm, hail'};
+const STREAMS = [
+  ['ABC News Live', 'UCBi2mrWuNuyYy4gbM6fU18Q'], ['NBC News NOW', 'UCeY0bbntWzzVIaj2z3QigXg'], ['CBS News 24/7', 'UC8p1vwvWtl6T73JiExfWs1g'],
+  ['Bloomberg TV', 'UCIALMKvObZNtJ6AmdCLP7Lg'], ['Sky News', 'UCoMdktPbSTixAyNGwb-UYkQ'], ['NASA TV', 'UCLA_DiR1FfKNvjuUpBHmylQ']
+];
+
+let S = {};            // current state
+let timers = [];
+
+/* ---------- boot ---------- */
+$('#f').addEventListener('submit', e => { e.preventDefault(); go($('#zip').value.trim()); });
+$('#refresh').addEventListener('click', () => S.zip && load(S.zip, true));
+addEventListener('hashchange', () => { const z = location.hash.slice(1); if (/^\d{5}$/.test(z) && z !== S.zip) go(z); });
+const start = location.hash.slice(1) || (() => { try { return localStorage.getItem('zip'); } catch { return ''; } })();
+if (/^\d{5}$/.test(start || '')) go(start);
+
+function go(zip) {
+  if (!/^\d{5}$/.test(zip)) { $('#place').innerHTML = '<span class="err">Enter a 5-digit zip</span>'; return; }
+  $('#zip').value = zip; location.hash = zip;
+  try { localStorage.setItem('zip', zip); } catch {}
+  load(zip);
+}
+
+async function load(zip) {
+  timers.forEach(clearInterval); timers = [];
+  $('#place').textContent = 'Looking up ' + zip + '…';
+  let geo;
+  try {
+    const z = await j('https://api.zippopotam.us/us/' + zip);
+    const p = z.places[0];
+    geo = { zip, city: p['place name'], st: p['state abbreviation'], state: p.state, lat: +p.latitude, lon: +p.longitude };
+  } catch (e) { $('#place').innerHTML = '<span class="err">Zip ' + esc(zip) + ' not found</span>'; return; }
+  S = geo;
+  $('#place').textContent = `${geo.city}, ${geo.st} ${geo.zip}`;
+  document.title = `${geo.city}, ${geo.st} – ZIP Pulse`;
+  render();
+  const run = (fn, ms) => { fn(); if (ms) timers.push(setInterval(fn, ms)); };
+  run(loadWeather, REFRESH_MS.weather); run(loadNews, REFRESH_MS.news); run(loadQuakes, REFRESH_MS.quakes);
+  loadDemo(); loadMap();
+}
+const stamp = () => $('#stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
+
+/* ---------- layout ---------- */
+function render() {
+  const g = S, q = encodeURIComponent(`${g.city} ${g.st}`);
+  $('#main').innerHTML = `
+  <section class="card s12" id="alerts" hidden></section>
+  <section class="card s4"><h2>Current weather</h2><div id="now" class="mute">Loading…</div></section>
+  <section class="card s8"><h2>Next 24 hours <span class="mute" id="hourlyNote"></span></h2><div id="hourly" class="mute">Loading…</div><h2 style="margin-top:14px">7-day forecast <span class="mute">NWS</span></h2><div id="days" class="days"><span class="mute">Loading…</span></div></section>
+
+  <section class="card s7"><h2>Live news thread <span class="mute" id="newsNote"></span></h2>
+    <div class="tabs" id="newsTabs">${[['Local',''],['Traffic','traffic OR crash OR "road closure"'],['Weather','weather OR storm OR forecast'],['Safety','police OR fire OR emergency'],['Business','business OR development OR jobs']].map((t, i) => `<button data-q='${esc(t[1])}' class="${i ? '' : 'on'}">${t[0]}</button>`).join('')}</div>
+    <div class="news"><ul id="news"><li class="mute">Loading…</li></ul></div></section>
+  <section class="card s5"><h2>Live stream</h2>
+    <div class="frame"><iframe id="stream" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <div class="row" style="margin-top:8px"><select id="streamSel">${STREAMS.map((s, i) => `<option value="${i}">${s[0]}</option>`).join('')}<option value="custom">Custom YouTube link…</option></select>
+      <input id="streamUrl" placeholder="Paste YouTube live / channel URL" style="flex:1;min-width:140px" hidden></div>
+    <div class="mute" style="margin-top:6px;font-size:12px">Find local: <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+news&sp=EgJAAQ%253D%253D">live news</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+webcam&sp=EgJAAQ%253D%253D">webcams</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam&sp=EgJAAQ%253D%253D">traffic cams</a>. Paste any result into “Custom”.</div></section>
+
+  <section class="card s7"><h2>Live traffic <span><a target="_blank" rel="noopener" href="https://www.google.com/maps/@${g.lat},${g.lon},12z/data=!5m1!1e1">Google traffic ↗</a></span></h2>
+    <div class="frame" id="traffic"><iframe loading="lazy" src="https://embed.waze.com/iframe?zoom=12&lat=${g.lat}&lon=${g.lon}&ct=livemap&pin=1"></iframe></div>
+    <div class="mute" style="font-size:12px;margin-top:6px">Waze live map (crowd-sourced incidents, jams, police, hazards). No free keyless traffic-data API exists, so this embeds the map itself.</div></section>
+  <section class="card s5"><h2>Radar &amp; map <span class="mute" id="radarNote"></span></h2><div id="map"></div></section>
+
+  <section class="card s4"><h2>Air quality</h2><div id="air" class="mute">Loading…</div></section>
+  <section class="card s4"><h2>Recent earthquakes <span class="mute">≤300 km, 7 d</span></h2><div id="quakes" class="mute">Loading…</div></section>
+  <section class="card s4"><h2>Area facts <span class="mute">Census ACS</span></h2><div id="demo" class="mute">Loading…</div></section>
+
+  <section class="card s12"><h2>More sources to check</h2><div class="links">${links(g)}</div></section>`;
+
+  $('#newsTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#newsTabs button').forEach(x => x.classList.toggle('on', x === b)); S.newsQ = b.dataset.q; loadNews(); });
+  const sel = $('#streamSel'), url = $('#streamUrl');
+  const setStream = () => { if (sel.value === 'custom') { url.hidden = false; const id = parseYT(url.value); if (id) $('#stream').src = id; return; } url.hidden = true; $('#stream').src = `https://www.youtube.com/embed/live_stream?channel=${STREAMS[sel.value][1]}&autoplay=1&mute=1`; };
+  sel.addEventListener('change', setStream); url.addEventListener('change', setStream); setStream();
+}
+
+function parseYT(s) {
+  s = (s || '').trim(); if (!s) return '';
+  const q = '?autoplay=1&mute=1';
+  let m;
+  if ((m = s.match(/(?:youtu\.be\/|[?&]v=|\/live\/|\/embed\/)([\w-]{11})/))) return `https://www.youtube.com/embed/${m[1]}${q}`;
+  if ((m = s.match(/channel\/(UC[\w-]{22})/))) return `https://www.youtube.com/embed/live_stream?channel=${m[1]}&autoplay=1&mute=1`;
+  if (/^[\w-]{11}$/.test(s)) return `https://www.youtube.com/embed/${s}${q}`;
+  return '';
+}
+
+function links(g) {
+  const q = encodeURIComponent(`${g.city} ${g.st}`), st = encodeURIComponent(g.state);
+  const L = [
+    ['NWS point forecast', 'Official detailed forecast & hazards', `https://forecast.weather.gov/MapClick.php?lat=${g.lat}&lon=${g.lon}`],
+    ['State 511 / DOT cameras', 'Road conditions, closures, cameras', `https://www.google.com/search?q=${st}+511+traffic+cameras`],
+    ['Power outages', 'Utility outage map by area', `https://poweroutage.us/`],
+    ['FAA airport delays', 'Ground stops & delays, national', `https://nasstatus.faa.gov/`],
+    ['AirNow', 'Official air-quality & wildfire smoke', `https://www.airnow.gov/?city=${encodeURIComponent(g.city)}&state=${g.st}`],
+    ['NOAA river & flood gauges', 'Flood stage observations', `https://water.noaa.gov/`],
+    ['Crime map', 'Local incidents near the zip', `https://www.google.com/search?q=${q}+crime+map`],
+    ['City / county alerts', 'Emergency notification sign-up', `https://www.google.com/search?q=${q}+emergency+alerts+sign+up`],
+    ['School closings', 'District closures & delays', `https://www.google.com/search?q=${q}+school+closings`],
+    ['Gas prices', 'Cheapest stations nearby', `https://www.gasbuddy.com/home?search=${g.zip}`],
+    ['Local government meetings', 'Agendas, permits, zoning', `https://www.google.com/search?q=${q}+city+council+agenda`],
+    ['FEMA declarations', 'Federal disasters by state', `https://www.fema.gov/disaster/declarations`]
+  ];
+  return L.map(l => `<a target="_blank" rel="noopener" href="${l[2]}">${l[0]}<small>${l[1]}</small></a>`).join('');
+}
+
+/* ---------- weather ---------- */
+async function loadWeather() {
+  const { lat, lon } = S;
+  const om = j(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,uv_index,visibility&hourly=temperature_2m,precipitation_probability&daily=sunrise,sunset,uv_index_max&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&forecast_days=2&timezone=auto`);
+  const nws = j(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`).then(async p => {
+    const [f, a] = await Promise.all([j(p.properties.forecast), j(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`)]);
+    return { f, a };
+  });
+  const [o, n] = await Promise.allSettled([om, nws]);
+
+  if (o.status === 'fulfilled') {
+    const c = o.value.current, d = o.value.daily, dirs = ['N','NE','E','SE','S','SW','W','NW'];
+    $('#now').innerHTML = `<div class="row"><div class="big">${Math.round(c.temperature_2m)}°F</div><div><b>${WMO[c.weather_code] || ''}</b><br><span class="mute">Feels like ${Math.round(c.apparent_temperature)}°</span></div></div>
+      <div class="kv"><div><small>Wind</small><b>${Math.round(c.wind_speed_10m)} mph ${dirs[Math.round(c.wind_direction_10m / 45) % 8]}</b></div><div><small>Gusts</small><b>${Math.round(c.wind_gusts_10m)} mph</b></div><div><small>Humidity</small><b>${c.relative_humidity_2m}%</b></div><div><small>Pressure</small><b>${(c.pressure_msl * 0.02953).toFixed(2)} inHg</b></div><div><small>UV now / max</small><b>${c.uv_index ?? '–'} / ${d.uv_index_max?.[0] ?? '–'}</b></div><div><small>Visibility</small><b>${c.visibility != null ? (c.visibility / 1609).toFixed(1) + ' mi' : '–'}</b></div><div><small>Sunrise</small><b>${new Date(d.sunrise[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b></div><div><small>Sunset</small><b>${new Date(d.sunset[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b></div></div>`;
+    const h = o.value.hourly, now = new Date(c.time).getTime();
+    let i0 = h.time.findIndex(t => new Date(t).getTime() >= now); if (i0 < 0) i0 = 0;
+    $('#hourly').innerHTML = hourlySvg(h.time.slice(i0, i0 + 24), h.temperature_2m.slice(i0, i0 + 24), h.precipitation_probability.slice(i0, i0 + 24));
+    $('#hourlyNote').textContent = 'temp line · rain-chance bars';
+  } else { $('#now').innerHTML = '<span class="err">Current conditions unavailable (' + esc(o.reason.message) + ')</span>'; $('#hourly').textContent = ''; }
+
+  if (n.status === 'fulfilled') {
+    const per = n.value.f.properties.periods.slice(0, 14);
+    $('#days').innerHTML = per.map(p => `<div class="day" title="${esc(p.detailedForecast)}"><b>${esc(p.name)}</b><span class="t">${p.temperature}°${p.temperatureUnit}</span><br><span class="mute">${esc(p.shortForecast)}</span><br><small class="mute">${esc(p.windSpeed)} ${esc(p.windDirection)}</small></div>`).join('');
+    const al = n.value.a.features;
+    const box = $('#alerts'); box.hidden = !al.length;
+    box.innerHTML = al.length ? '<h2>Active NWS alerts</h2>' + al.map(a => { const p = a.properties; return `<details class="alert ${/Severe|Extreme/.test(p.severity) ? 'sev' : ''}"><summary>${esc(p.event)} — ${esc(p.headline || '')}</summary><p>${esc(p.description)}\n\n${esc(p.instruction || '')}</p></details>`; }).join('') : '';
+  } else { $('#days').innerHTML = '<span class="err">NWS forecast unavailable (' + esc(n.reason.message) + ')</span>'; }
+
+  const [lat2, lon2] = [lat, lon];
+  j(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat2}&longitude=${lon2}&current=us_aqi,pm2_5,pm10,ozone`).then(a => {
+    const c = a.current, v = c.us_aqi, B = [[50, 'Good', '#3fb950'], [100, 'Moderate', '#e3c400'], [150, 'Unhealthy for sensitive', '#f0883e'], [200, 'Unhealthy', '#f85149'], [300, 'Very unhealthy', '#bc8cff'], [999, 'Hazardous', '#a0343a']].find(b => v <= b[0]);
+    $('#air').innerHTML = `<div class="row"><div class="big">${v}</div><span class="aqi" style="background:${B[2]}">${B[1]}</span></div><div class="kv"><div><small>PM2.5</small><b>${c.pm2_5} µg/m³</b></div><div><small>PM10</small><b>${c.pm10} µg/m³</b></div><div><small>Ozone</small><b>${c.ozone} µg/m³</b></div></div><div class="mute" style="margin-top:6px;font-size:12px">US AQI, modelled (Open-Meteo / CAMS)</div>`;
+  }).catch(e => $('#air').innerHTML = '<span class="err">Unavailable (' + esc(e.message) + ')</span>');
+  stamp();
+}
+
+function hourlySvg(t, temp, pop) {
+  const W = 720, H = 150, L = 28, B = 22, n = temp.length, min = Math.min(...temp) - 2, max = Math.max(...temp) + 2;
+  const x = i => L + (W - L - 6) * i / (n - 1), y = v => 8 + (H - B - 8) * (1 - (v - min) / (max - min));
+  const bw = (W - L) / n * .6;
+  const bars = pop.map((p, i) => `<rect x="${x(i) - bw / 2}" y="${H - B - (H - B - 8) * p / 100}" width="${bw}" height="${(H - B - 8) * p / 100}" fill="#4da3ff33"/>`).join('');
+  const line = temp.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const lab = t.map((s, i) => i % 3 ? '' : `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${new Date(s).toLocaleTimeString([], { hour: 'numeric' })}</text><text x="${x(i)}" y="${y(temp[i]) - 6}" text-anchor="middle" style="fill:#e6eaf0">${Math.round(temp[i])}°</text>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Hourly temperature and rain chance">${bars}<path d="${line}" fill="none" stroke="#f0883e" stroke-width="2"/>${lab}</svg>`;
+}
+
+/* ---------- news ---------- */
+async function loadNews() {
+  const g = S, extra = S.newsQ ? ` (${S.newsQ})` : '';
+  const q = `"${g.city}" ${g.st}${extra} when:2d`;
+  const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
+  let items;
+  try {
+    const d = await j('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(rss));
+    items = d.items.map(i => ({ t: i.title, u: i.link, s: i.author || i.title.split(' - ').pop(), d: i.pubDate.replace(' ', 'T') + 'Z' }));
+    if (!items.length) throw new Error('empty');
+  } catch (e) {
+    try {
+      const d = await j(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${g.city}" sourcecountry:US`)}&mode=artlist&format=json&maxrecords=25&timespan=2d&sort=datedesc`);
+      items = (d.articles || []).map(a => ({ t: a.title, u: a.url, s: a.domain, d: a.seendate.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z') }));
+    } catch (e2) { $('#news').innerHTML = `<li class="err">News unavailable (${esc(e2.message)}). <a target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(g.city + ' ' + g.st)}">Open Google News ↗</a></li>`; return; }
+  }
+  items.sort((a, b) => new Date(b.d) - new Date(a.d));
+  $('#news').innerHTML = items.slice(0, 30).map(i => `<li><a target="_blank" rel="noopener" href="${esc(i.u)}">${esc(i.t.replace(/ - [^-]+$/, ''))}</a><br><small>${esc(i.s)} · ${isNaN(new Date(i.d)) ? '' : ago(i.d)}</small></li>`).join('');
+  $('#newsNote').textContent = 'auto-refreshes every 5 min'; stamp();
+}
+
+/* ---------- earthquakes ---------- */
+async function loadQuakes() {
+  const start = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  try {
+    const d = await j(`https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=${S.lat}&longitude=${S.lon}&maxradiuskm=300&minmagnitude=2&starttime=${start}&orderby=time&limit=8`);
+    $('#quakes').innerHTML = d.features.length ? '<table>' + d.features.map(f => `<tr><td><a target="_blank" rel="noopener" href="${esc(f.properties.url)}">${esc(f.properties.place)}</a><br><small class="mute">${ago(f.properties.time)}</small></td><td>M${f.properties.mag}</td></tr>`).join('') + '</table>' : '<span class="ok">No M2+ quakes within 300 km in the last 7 days.</span>';
+  } catch (e) { $('#quakes').innerHTML = '<span class="err">Unavailable (' + esc(e.message) + ')</span>'; }
+}
+
+/* ---------- census ---------- */
+async function loadDemo() {
+  const v = 'B01003_001E,B01002_001E,B19013_001E,B25077_001E,B25064_001E,B25003_002E,B25003_001E,B17001_002E,B17001_001E,B08303_001E';
+  try {
+    const r = await j(`https://api.census.gov/data/2023/acs/acs5?get=NAME,${v}&for=zip%20code%20tabulation%20area:${S.zip}`);
+    const d = Object.fromEntries(r[0].map((k, i) => [k, +r[1][i]])), $$ = n => n > 0 ? '$' + n.toLocaleString() : '–', pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
+    $('#demo').innerHTML = `<table><tr><td>Population</td><td>${d.B01003_001E.toLocaleString()}</td></tr><tr><td>Median age</td><td>${d.B01002_001E}</td></tr><tr><td>Median household income</td><td>${$$(d.B19013_001E)}</td></tr><tr><td>Median home value</td><td>${$$(d.B25077_001E)}</td></tr><tr><td>Median gross rent</td><td>${$$(d.B25064_001E)}</td></tr><tr><td>Owner-occupied homes</td><td>${pct(d.B25003_002E, d.B25003_001E)}</td></tr><tr><td>Below poverty line</td><td>${pct(d.B17001_002E, d.B17001_001E)}</td></tr></table><div class="mute" style="margin-top:6px;font-size:12px">ACS 5-year 2023, zip-code tabulation area</div>`;
+  } catch (e) { $('#demo').innerHTML = '<span class="mute">No Census data for this zip (PO-box or unpopulated areas have none).</span>'; }
+}
+
+/* ---------- map + radar ---------- */
+let map, radar;
+async function loadMap() {
+  if (typeof L === 'undefined') { $('#map').innerHTML = '<span class="err">Map library failed to load (check network).</span>'; return; }
+  if (map) map.remove();
+  map = L.map('map', { zoomControl: true }).setView([S.lat, S.lon], 8);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap, © CARTO', maxZoom: 14 }).addTo(map);
+  L.marker([S.lat, S.lon]).addTo(map).bindPopup(`${S.city}, ${S.st} ${S.zip}`);
+  try {
+    const m = await j('https://api.rainviewer.com/public/weather-maps.json');
+    const f = m.radar.past[m.radar.past.length - 1];
+    L.tileLayer(`${m.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, { opacity: .65 }).addTo(map);
+    $('#radarNote').textContent = 'RainViewer · ' + new Date(f.time * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch { $('#radarNote').textContent = 'radar unavailable'; }
+}
+</script>
+</body>
+</html>
