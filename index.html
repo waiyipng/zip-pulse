@@ -28,8 +28,8 @@
   .alert{border-left:4px solid var(--warn);background:#2a2110;padding:8px 10px;border-radius:6px;margin-bottom:8px}
   .alert.sev{border-color:var(--bad);background:#2b1517} .alert summary{cursor:pointer;font-weight:600} .alert p{margin:6px 0 0;color:#cbd2dc;white-space:pre-wrap;font-size:12px}
   .ok{color:var(--ok)} .mute{color:var(--mute)} .err{color:var(--bad)}
-  .days{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-  .day{background:#0f1319;border-radius:8px;padding:8px 10px} .day b{display:block} .day .t{font-size:18px}
+  .days{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+  .day .ico{font-size:34px;line-height:1.3} .day .rain{color:#6cb6ff;font-weight:600;margin-top:2px} .day{background:#0f1319;border-radius:8px;padding:8px 10px} .day b{display:block} .day .t{font-size:18px}
   .news li{padding:8px 0;border-bottom:1px solid var(--line);list-style:none} .news ul{margin:0;padding:0;max-height:430px;overflow:auto}
   .news small{color:var(--mute)}
   .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px} .tabs button{padding:4px 10px;font-size:12px;background:#0b0e13;color:var(--txt);border:1px solid var(--line);font-weight:500} .tabs button.on{background:var(--acc);color:#04111f}
@@ -54,7 +54,7 @@
 <body>
 <header>
   <h1>ZIP <span>Pulse</span></h1>
-  <form id="f"><input id="zip" inputmode="numeric" maxlength="5" placeholder="94103" autocomplete="off"><button>Go</button></form>
+  <form id="f"><input id="zip" inputmode="numeric" maxlength="5" placeholder="94103" autocomplete="off"><button>Go</button><button type="button" class="ghost" id="loc" title="Use my current location">📍 My location</button></form>
   <span id="place"></span>
   <button class="ghost" id="refresh" title="Refresh all panels">↻ Refresh</button>
   <span id="stamp"></span>
@@ -79,6 +79,21 @@ let timers = [];
 
 /* ---------- boot ---------- */
 $('#f').addEventListener('submit', e => { e.preventDefault(); go($('#zip').value.trim()); });
+$('#loc').addEventListener('click', () => {
+  const st = $('#place');
+  if (!navigator.geolocation) { st.innerHTML = '<span class="err">Location is not supported by this browser</span>'; return; }
+  st.textContent = 'Finding your location…';
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const { latitude: la, longitude: lo } = pos.coords;
+      const r = await j(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${la}&lon=${lo}`);
+      if (r.address?.country_code !== 'us') throw new Error('Your location is outside the US');
+      const m = String(r.address.postcode || '').match(/\d{5}/);
+      if (!m) throw new Error('No zip code found for your location');
+      go(m[0]);
+    } catch (e) { st.innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+  }, err => { st.innerHTML = '<span class="err">' + (err.code === 1 ? 'Location permission denied. Allow it in your browser, or type a zip.' : 'Could not get your location') + '</span>'; }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+});
 $('#refresh').addEventListener('click', () => S.zip && load(S.zip, true));
 addEventListener('hashchange', () => { const z = location.hash.slice(1); if (/^\d{5}$/.test(z) && z !== S.zip) go(z); });
 const start = location.hash.slice(1) || (() => { try { return localStorage.getItem('zip'); } catch { return ''; } })();
@@ -106,7 +121,7 @@ async function load(zip) {
   render();
   const run = (fn, ms) => { fn(); if (ms) timers.push(setInterval(fn, ms)); };
   run(loadWeather, REFRESH_MS.weather); run(loadNews, REFRESH_MS.news); run(loadCrime, REFRESH_MS.news); run(loadQuakes, REFRESH_MS.quakes);
-  loadDemo(); loadMap(); run(loadCams, 5 * 60e3); timers.push(setInterval(refreshCamImages, 10e3));
+  loadDemo(); loadMap(); drawTraffic(); run(loadCams, 5 * 60e3); timers.push(setInterval(refreshCamImages, 10e3));
 }
 const stamp = () => $('#stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
 
@@ -115,7 +130,7 @@ function render() {
   const g = S, q = encodeURIComponent(`${g.city} ${g.st}`);
   $('#main').innerHTML = `
   <section class="card s4"><h2>Current weather &amp; forecast</h2><div id="now" class="mute">Loading…</div></section>
-  <section class="card s8"><h2>Next 24 hours <span class="mute" id="hourlyNote"></span></h2><div id="hourly" class="mute">Loading…</div><h2 style="margin-top:14px">7-day forecast <span class="mute">NWS</span></h2><div id="days" class="days"><span class="mute">Loading…</span></div></section>
+  <section class="card s8"><h2>Next 24 hours <span class="mute" id="hourlyNote"></span></h2><div id="hourly" class="mute">Loading…</div><h2 style="margin-top:14px">7-day forecast <span class="mute">Open-Meteo</span></h2><div id="days" class="days"><span class="mute">Loading…</span></div></section>
 
   <section class="card s12"><h2>Traffic cameras near this zip <span class="mute" id="camNote"></span></h2>
     <div class="camwrap"><div id="camMap"></div><div id="cams"><span class="mute">Searching…</span></div></div>
@@ -136,9 +151,9 @@ function render() {
       <input id="streamUrl" placeholder="Paste YouTube live / channel URL" style="flex:1;min-width:140px" hidden></div>
     <div class="mute" style="margin-top:6px;font-size:12px">Find local: <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+news&sp=EgJAAQ%253D%253D">live news</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+webcam&sp=EgJAAQ%253D%253D">webcams</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam&sp=EgJAAQ%253D%253D">traffic cams</a>. Paste any result into “Custom”.</div></section>
 
-  <section class="card s7"><h2>Live traffic <span><a target="_blank" rel="noopener" href="https://www.google.com/maps/@${g.lat},${g.lon},12z/data=!5m1!1e1">Google traffic ↗</a></span></h2>
-    <div class="frame" id="traffic"><iframe loading="lazy" src="https://embed.waze.com/iframe?zoom=12&lat=${g.lat}&lon=${g.lon}&ct=livemap&pin=1"></iframe></div>
-    <div class="mute" style="font-size:12px;margin-top:6px">Waze live map (crowd-sourced incidents, jams, police, hazards). No free keyless traffic-data API exists, so this embeds the map itself.</div></section>
+  <section class="card s7"><h2>Live traffic <span><a target="_blank" rel="noopener" href="https://www.google.com/maps/@${g.lat},${g.lon},12z/data=!5m1!1e1">Google traffic ↗</a> · <a target="_blank" rel="noopener" href="https://www.waze.com/live-map?zoom=12&lat=${g.lat}&lon=${g.lon}">Waze ↗</a></span></h2>
+    <div id="trafficBox"></div>
+    <div class="row" style="margin-top:8px;font-size:12px"><span class="mute">Colour-coded traffic flow (free TomTom key):</span><input id="ttKey" placeholder="TomTom API key" style="width:220px"><button class="ghost" id="saveTT">Save</button><a target="_blank" rel="noopener" href="https://developer.tomtom.com/user/register">get a key ↗</a><span class="mute">Stored only in this browser.</span></div></section>
   <section class="card s5"><h2>Radar &amp; map <span class="mute" id="radarNote"></span></h2><div id="map"></div></section>
 
   <section class="card s4"><h2>Air quality</h2><div id="air" class="mute">Loading…</div></section>
@@ -148,6 +163,8 @@ function render() {
   <section class="card s12"><h2>More sources to check</h2><div class="links">${links(g)}</div></section>`;
 
   $('#newsTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#newsTabs button').forEach(x => x.classList.toggle('on', x === b)); S.newsQ = b.dataset.q; loadNews(); });
+  try { $('#ttKey').value = localStorage.getItem('ttKey') || ''; } catch {}
+  $('#saveTT').addEventListener('click', () => { try { localStorage.setItem('ttKey', $('#ttKey').value.trim()); } catch {} drawTraffic(); });
   try { $('#windyKey').value = localStorage.getItem('windyKey') || ''; } catch {}
   $('#saveKey').addEventListener('click', () => { try { localStorage.setItem('windyKey', $('#windyKey').value.trim()); } catch {} loadCams(); });
   const sel = $('#streamSel'), url = $('#streamUrl');
@@ -187,11 +204,8 @@ function links(g) {
 /* ---------- weather ---------- */
 async function loadWeather() {
   const { lat, lon } = S;
-  const om = j(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,uv_index,visibility&hourly=temperature_2m,precipitation_probability&daily=sunrise,sunset,uv_index_max&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm&forecast_days=2&timezone=auto`);
-  const nws = j(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`).then(async p => {
-    const [f, a] = await Promise.all([j(p.properties.forecast), j(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`)]);
-    return { f, a };
-  });
+  const om = j(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,uv_index,visibility&hourly=temperature_2m,precipitation_probability&daily=sunrise,sunset,uv_index_max,weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm&forecast_days=7&timezone=auto`);
+  const nws = j(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`);
   const [o, n] = await Promise.allSettled([om, nws]);
 
   if (o.status === 'fulfilled') {
@@ -202,15 +216,15 @@ async function loadWeather() {
     let i0 = h.time.findIndex(t => new Date(t).getTime() >= now); if (i0 < 0) i0 = 0;
     $('#hourly').innerHTML = hourlySvg(h.time.slice(i0, i0 + 24), h.temperature_2m.slice(i0, i0 + 24), h.precipitation_probability.slice(i0, i0 + 24));
     $('#hourlyNote').textContent = 'temp line · rain-chance bars';
+    $('#days').innerHTML = d.time.map((t, i) => { const ic = wxIcon(d.weather_code[i], d.wind_speed_10m_max[i]), pr = d.precipitation_probability_max[i], mm = d.precipitation_sum[i];
+      return `<div class="day"><b>${i ? new Date(t + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric' }) : 'Today'}</b><div class="ico" title="${ic[1]}">${ic[0]}</div><div class="t">${Math.round(d.temperature_2m_max[i])}° <span class="mute">/ ${Math.round(d.temperature_2m_min[i])}°C</span></div><div class="mute">${ic[1]}</div><div class="rain">💧 ${pr ?? '–'}% · ${(mm ?? 0).toFixed(1)} mm</div><small class="mute">wind up to ${Math.round(d.wind_speed_10m_max[i])} km/h</small></div>`; }).join('');
   } else { $('#now').innerHTML = '<span class="err">Current conditions unavailable (' + esc(o.reason.message) + ')</span>'; $('#hourly').textContent = ''; }
 
+  if (o.status !== 'fulfilled') $('#days').innerHTML = '<span class="err">Forecast unavailable (' + esc(o.reason.message) + ')</span>';
   if (n.status === 'fulfilled') {
-    const per = n.value.f.properties.periods.slice(0, 14);
-    $('#days').innerHTML = per.map(p => { const tc = p.temperatureUnit === 'F' ? Math.round((p.temperature - 32) * 5 / 9) : p.temperature, wind = String(p.windSpeed || '').replace(/(\d+)/g, m => Math.round(m * 1.609)).replace(/mph/, 'km/h'); return `<div class="day"><b>${esc(p.name)}</b><span class="t">${tc}°C</span><br><span class="mute">${esc(p.shortForecast)}</span><br><small class="mute">${esc(wind)} ${esc(p.windDirection)}</small></div>`; }).join('');
-    const al = n.value.a.features;
-    $('#alerts').className = '';
+    const al = n.value.features;
     $('#alerts').innerHTML = al.length ? al.map(a => { const p = a.properties; return `<details class="alert ${/Severe|Extreme/.test(p.severity) ? 'sev' : ''}"><summary>${esc(p.event)} — ${esc(p.headline || '')}</summary><p>${esc(p.description)}\n\n${esc(p.instruction || '')}</p></details>`; }).join('') : '<span class="ok">No active weather alerts for this location.</span>';
-  } else { $('#days').innerHTML = '<span class="err">NWS forecast unavailable (' + esc(n.reason.message) + ')</span>'; $('#alerts').innerHTML = '<span class="err">Alerts unavailable (' + esc(n.reason.message) + ')</span>'; }
+  } else { $('#alerts').innerHTML = '<span class="err">Alerts unavailable (' + esc(n.reason.message) + ')</span>'; }
 
   const [lat2, lon2] = [lat, lon];
   j(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat2}&longitude=${lon2}&current=us_aqi,pm2_5,pm10,ozone`).then(a => {
@@ -220,6 +234,16 @@ async function loadWeather() {
   stamp();
 }
 
+function wxIcon(code, wind) {
+  if (code >= 95) return ['⛈️', 'Thunderstorm'];
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return ['❄️', 'Snowy'];
+  if (code >= 51 && code <= 67 || code >= 80 && code <= 82) return ['🌧️', 'Rainy'];
+  if (wind >= 40) return ['💨', 'Windy'];
+  if (code === 45 || code === 48) return ['🌫️', 'Foggy'];
+  if (code === 0 || code === 1) return ['☀️', 'Sunny'];
+  if (code === 2) return ['⛅', 'Partly cloudy'];
+  return ['☁️', 'Cloudy'];
+}
 function hourlySvg(t, temp, pop) {
   const W = 720, H = 150, L = 28, B = 22, n = temp.length, min = Math.min(...temp) - 2, max = Math.max(...temp) + 2;
   const x = i => L + (W - L - 6) * i / (n - 1), y = v => 8 + (H - B - 8) * (1 - (v - min) / (max - min));
@@ -312,6 +336,22 @@ function refreshCamImages() {
     n.onload = () => { img.src = u; };   // swap only once loaded, so no flicker or blanks
     n.src = u;
   });
+}
+let trafMap;
+function drawTraffic() {
+  let key = ''; try { key = localStorage.getItem('ttKey') || ''; } catch {}
+  const box = $('#trafficBox');
+  if (trafMap) { trafMap.remove(); trafMap = null; }
+  if (!key || typeof L === 'undefined') {
+    box.innerHTML = `<div class="frame" id="traffic"><iframe loading="lazy" src="https://embed.waze.com/iframe?zoom=12&lat=${S.lat}&lon=${S.lon}&ct=livemap&pin=1"></iframe></div><div class="mute" style="font-size:12px;margin-top:6px">Waze live map. If this stays blank, add a free TomTom key below for colour-coded flow on an interactive map, or use the Google / Waze links above.</div>`;
+    return;
+  }
+  box.innerHTML = '<div id="trafMap" style="height:400px;border-radius:8px"></div><div class="mute" style="font-size:12px;margin-top:6px">Green = free flow, red = slow, dark red = stopped. Flow tiles by TomTom, refreshed on load.</div>';
+  trafMap = L.map('trafMap').setView([S.lat, S.lon], 12);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap, © CARTO', maxZoom: 18 }).addTo(trafMap);
+  L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=${encodeURIComponent(key)}&t=${Date.now()}`, { opacity: .85, maxZoom: 18, attribution: '© TomTom' }).addTo(trafMap);
+  L.marker([S.lat, S.lon]).addTo(trafMap).bindTooltip(`${S.city}, ${S.st} ${S.zip}`);
+  setTimeout(() => trafMap && trafMap.invalidateSize(), 100);
 }
 let camMap;
 function drawCamMap(cams) {
