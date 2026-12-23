@@ -106,7 +106,7 @@ async function load(zip) {
   render();
   const run = (fn, ms) => { fn(); if (ms) timers.push(setInterval(fn, ms)); };
   run(loadWeather, REFRESH_MS.weather); run(loadNews, REFRESH_MS.news); run(loadCrime, REFRESH_MS.news); run(loadQuakes, REFRESH_MS.quakes);
-  loadDemo(); loadMap(); run(loadCams, 5 * 60e3);
+  loadDemo(); loadMap(); run(loadCams, 5 * 60e3); timers.push(setInterval(refreshCamImages, 10e3));
 }
 const stamp = () => $('#stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
 
@@ -301,11 +301,18 @@ async function loadCams() {
   const cams = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []).map(c => ({ ...c, d: miles(lat, lon, c.lat, c.lon) })).filter(c => isFinite(c.d) && c.d < 25).sort((a, b) => a.d - b.d).slice(0, 12);
   const q = encodeURIComponent(`${S.city} ${S.st}`);
   const fallback = `<div class="mute" style="grid-column:1/-1">No camera feed wired up for this area yet${notes.length ? ' (' + esc(notes.join('; ')) + ')' : ''}. Try: <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(S.state)}+511+traffic+cameras">${esc(S.state)} 511 / DOT camera map ↗</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam+live&sp=EgJAAQ%253D%253D">YouTube live traffic cams ↗</a> · <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}+traffic+cameras">search ↗</a>. Or add a free Windy key below for nationwide coverage.</div>`;
-  $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} mi · ${c.src}</small></div></a>`).join('') : fallback;
+  $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" data-src="${esc(c.img)}" ${c.src === 'Windy' ? 'data-nobust' : ''} src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} mi · ${c.src}</small></div></a>`).join('') : fallback;
   drawCamMap(cams);
-  $('#camNote').textContent = cams.length ? 'nearest first · snapshots refresh every 5 min' : '';
+  $('#camNote').textContent = cams.length ? 'nearest first · snapshots refresh every 10 s' : '';
 }
 
+function refreshCamImages() {
+  document.querySelectorAll('#cams img[data-src]:not([data-nobust])').forEach(img => {
+    const u = img.dataset.src + (img.dataset.src.includes('?') ? '&' : '?') + 't=' + Date.now(), n = new Image();
+    n.onload = () => { img.src = u; };   // swap only once loaded, so no flicker or blanks
+    n.src = u;
+  });
+}
 let camMap;
 function drawCamMap(cams) {
   const el = $('#camMap');
