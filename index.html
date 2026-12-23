@@ -40,7 +40,7 @@
   .aqi{display:inline-block;padding:2px 8px;border-radius:99px;color:#04111f;font-weight:700}
   table{width:100%;border-collapse:collapse} td{padding:4px 0;border-bottom:1px solid var(--line)} td:last-child{text-align:right;font-weight:600}
   .camwrap{display:grid;grid-template-columns:minmax(280px,5fr) 7fr;gap:12px} @media(max-width:1000px){.camwrap{grid-template-columns:1fr}}
-  #camMap{height:380px;border-radius:8px;background:#1b212b}
+  #camMap{height:380px;border-radius:8px;background:#e8e6e0}
   .num{position:absolute;top:6px;left:6px;z-index:2;background:#4da3ff;color:#04111f;font-weight:700;font-size:12px;min-width:22px;height:22px;border-radius:99px;display:flex;align-items:center;justify-content:center;border:2px solid #0e1116}
   .pin{background:#4da3ff;color:#04111f;font-weight:700;font-size:12px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;width:24px;height:24px}
   .pin.home{background:#f85149;color:#fff}
@@ -354,9 +354,10 @@ function drawTraffic() {
   setTimeout(() => trafMap && trafMap.invalidateSize(), 100);
 }
 function baseTiles(m) {
-  let fell = false;
-  const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap, © CARTO', maxZoom: 18 }).addTo(m);
-  dark.on('tileerror', () => { if (fell) return; fell = true; m.removeLayer(dark); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(m); });
+  // OpenStreetMap standard tiles (street layout); Esri street map as a fallback if OSM refuses tiles.
+  let fell = false, errs = 0;
+  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(m);
+  osm.on('tileerror', () => { if (fell || ++errs < 3) return; fell = true; m.removeLayer(osm); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles © Esri', maxZoom: 19 }).addTo(m); });
 }
 let camMap, camRO;
 function drawCamMap(cams) {
