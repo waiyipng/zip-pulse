@@ -264,8 +264,8 @@ async function loadDemo() {
 const miles = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 3959 * 2 * Math.asin(Math.sqrt(h)); };
 async function loadCams() {
   const { lat, lon, st } = S, srcs = [], notes = [];
-  // NYC DOT: all city cameras, keyless
-  if (miles(lat, lon, 40.73, -73.98) < 45) srcs.push(j('https://webcams.nyctmc.org/api/cameras').then(a => a.filter(c => String(c.isOnline) !== 'false' && c.imageUrl).map(c => ({ n: c.name, lat: +c.latitude, lon: +c.longitude, img: c.imageUrl, src: 'NYC DOT', link: 'https://webcams.nyctmc.org/' }))));
+  // NYC DOT: bundled list (their API sends no CORS header); images load live from NYC DOT
+  if (miles(lat, lon, 40.73, -73.98) < 45) srcs.push(j('cameras-nyc.json').then(a => a.map(([id, n, la, lo]) => ({ n, lat: la, lon: lo, img: `https://webcams.nyctmc.org/api/cameras/${id}/image`, src: 'NYC DOT', link: 'https://webcams.nyctmc.org/' }))));
   // Caltrans: all 12 districts, keyless
   if (st === 'CA') srcs.push(Promise.allSettled([...Array(12)].map((_, i) => { const d = String(i + 1).padStart(2, '0'); return j(`https://cwwp2.dot.ca.gov/data/d${i + 1}/cctv/cctvStatusD${d}.json`); })).then(rs => rs.flatMap(r => r.status === 'fulfilled' ? r.value.data : []).map(x => x.cctv).filter(c => c && String(c.inService) === 'true' && /^https?:/.test(c.imageData?.static?.currentImageURL || '')).map(c => ({ n: `${c.location.locationName}${c.location.nearbyPlace ? ' (' + c.location.nearbyPlace + ')' : ''}`, lat: +c.location.latitude, lon: +c.location.longitude, img: c.imageData.static.currentImageURL, src: 'Caltrans', link: 'https://cwwp2.dot.ca.gov/vm/iframemap.htm' }))));
   // Windy Webcams: nationwide, needs a free key
