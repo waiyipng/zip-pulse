@@ -39,6 +39,12 @@
   .links{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px} .links a{display:block;background:#0f1319;border:1px solid var(--line);border-radius:8px;padding:8px 10px} .links small{display:block;color:var(--mute)}
   .aqi{display:inline-block;padding:2px 8px;border-radius:99px;color:#04111f;font-weight:700}
   table{width:100%;border-collapse:collapse} td{padding:4px 0;border-bottom:1px solid var(--line)} td:last-child{text-align:right;font-weight:600}
+  .camwrap{display:grid;grid-template-columns:minmax(280px,5fr) 7fr;gap:12px} @media(max-width:1000px){.camwrap{grid-template-columns:1fr}}
+  #camMap{min-height:340px;height:100%;border-radius:8px}
+  .num{position:absolute;top:6px;left:6px;z-index:2;background:#4da3ff;color:#04111f;font-weight:700;font-size:12px;min-width:22px;height:22px;border-radius:99px;display:flex;align-items:center;justify-content:center;border:2px solid #0e1116}
+  .pin{background:#4da3ff;color:#04111f;font-weight:700;font-size:12px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;width:24px;height:24px}
+  .pin.home{background:#f85149;color:#fff}
+  .cam{position:relative}
   #cams{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
   .cam{background:#0f1319;border:1px solid var(--line);border-radius:8px;overflow:hidden} .cam img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#000}
   .cam div{padding:6px 8px;font-size:12px} .cam b{display:block;font-size:13px} .cam small{color:var(--mute)}
@@ -112,7 +118,7 @@ function render() {
   <section class="card s8"><h2>Next 24 hours <span class="mute" id="hourlyNote"></span></h2><div id="hourly" class="mute">Loading…</div><h2 style="margin-top:14px">7-day forecast <span class="mute">NWS</span></h2><div id="days" class="days"><span class="mute">Loading…</span></div></section>
 
   <section class="card s12"><h2>Traffic cameras near this zip <span class="mute" id="camNote"></span></h2>
-    <div id="cams"><span class="mute">Searching…</span></div>
+    <div class="camwrap"><div id="camMap"></div><div id="cams"><span class="mute">Searching…</span></div></div>
     <div class="row" style="margin-top:10px;font-size:12px"><span class="mute">More coverage (free Windy key):</span><input id="windyKey" placeholder="Windy Webcams API key" style="width:240px"><button class="ghost" id="saveKey">Save</button><a target="_blank" rel="noopener" href="https://api.windy.com/keys">get a key ↗</a><span class="mute">Stored only in this browser.</span></div></section>
 
   <section class="card s6" id="alertCard"><h2>Active alerts around this zip <span class="mute">NWS</span></h2><div id="alerts" class="mute">Loading…</div></section>
@@ -295,8 +301,24 @@ async function loadCams() {
   const cams = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []).map(c => ({ ...c, d: miles(lat, lon, c.lat, c.lon) })).filter(c => isFinite(c.d) && c.d < 25).sort((a, b) => a.d - b.d).slice(0, 12);
   const q = encodeURIComponent(`${S.city} ${S.st}`);
   const fallback = `<div class="mute" style="grid-column:1/-1">No camera feed wired up for this area yet${notes.length ? ' (' + esc(notes.join('; ')) + ')' : ''}. Try: <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(S.state)}+511+traffic+cameras">${esc(S.state)} 511 / DOT camera map ↗</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam+live&sp=EgJAAQ%253D%253D">YouTube live traffic cams ↗</a> · <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}+traffic+cameras">search ↗</a>. Or add a free Windy key below for nationwide coverage.</div>`;
-  $('#cams').innerHTML = cams.length ? cams.map(c => `<a class="cam" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><img loading="lazy" alt="${esc(c.n)}" src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} mi · ${c.src}</small></div></a>`).join('') : fallback;
+  $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} mi · ${c.src}</small></div></a>`).join('') : fallback;
+  drawCamMap(cams);
   $('#camNote').textContent = cams.length ? 'nearest first · snapshots refresh every 5 min' : '';
+}
+
+let camMap;
+function drawCamMap(cams) {
+  const el = $('#camMap');
+  if (typeof L === 'undefined') { el.innerHTML = '<span class="err">Map library failed to load.</span>'; return; }
+  if (camMap) camMap.remove();
+  camMap = L.map(el, { zoomControl: true, scrollWheelZoom: false }).setView([S.lat, S.lon], 12);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap, © CARTO', maxZoom: 18 }).addTo(camMap);
+  const icon = (t, cls) => L.divIcon({ className: '', html: `<div class="pin ${cls || ''}">${t}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
+  const pts = [[S.lat, S.lon]];
+  L.marker([S.lat, S.lon], { icon: icon('★', 'home'), zIndexOffset: 1000 }).addTo(camMap).bindTooltip(`Zip ${S.zip} centre`);
+  cams.forEach((c, k) => { L.marker([c.lat, c.lon], { icon: icon(k + 1) }).addTo(camMap).bindTooltip(`${k + 1}. ${c.n} (${c.d.toFixed(1)} mi)`); pts.push([c.lat, c.lon]); });
+  if (cams.length) camMap.fitBounds(pts, { padding: [24, 24], maxZoom: 15 });
+  setTimeout(() => camMap.invalidateSize(), 100);
 }
 
 /* ---------- map + radar ---------- */
