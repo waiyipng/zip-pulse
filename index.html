@@ -187,7 +187,7 @@ function links(g) {
 /* ---------- weather ---------- */
 async function loadWeather() {
   const { lat, lon } = S;
-  const om = j(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,uv_index,visibility&hourly=temperature_2m,precipitation_probability&daily=sunrise,sunset,uv_index_max&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&forecast_days=2&timezone=auto`);
+  const om = j(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,uv_index,visibility&hourly=temperature_2m,precipitation_probability&daily=sunrise,sunset,uv_index_max&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm&forecast_days=2&timezone=auto`);
   const nws = j(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`).then(async p => {
     const [f, a] = await Promise.all([j(p.properties.forecast), j(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`)]);
     return { f, a };
@@ -196,8 +196,8 @@ async function loadWeather() {
 
   if (o.status === 'fulfilled') {
     const c = o.value.current, d = o.value.daily, dirs = ['N','NE','E','SE','S','SW','W','NW'];
-    $('#now').innerHTML = `<div class="row"><div class="big">${Math.round(c.temperature_2m)}°F</div><div><b>${WMO[c.weather_code] || ''}</b><br><span class="mute">Feels like ${Math.round(c.apparent_temperature)}°</span></div></div>
-      <div class="kv"><div><small>Wind</small><b>${Math.round(c.wind_speed_10m)} mph ${dirs[Math.round(c.wind_direction_10m / 45) % 8]}</b></div><div><small>Gusts</small><b>${Math.round(c.wind_gusts_10m)} mph</b></div><div><small>Humidity</small><b>${c.relative_humidity_2m}%</b></div><div><small>Pressure</small><b>${(c.pressure_msl * 0.02953).toFixed(2)} inHg</b></div><div><small>UV now / max</small><b>${c.uv_index ?? '–'} / ${d.uv_index_max?.[0] ?? '–'}</b></div><div><small>Visibility</small><b>${c.visibility != null ? (c.visibility / 1609).toFixed(1) + ' mi' : '–'}</b></div><div><small>Sunrise</small><b>${new Date(d.sunrise[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b></div><div><small>Sunset</small><b>${new Date(d.sunset[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b></div></div>`;
+    $('#now').innerHTML = `<div class="row"><div class="big">${Math.round(c.temperature_2m)}°C</div><div><b>${WMO[c.weather_code] || ''}</b><br><span class="mute">Feels like ${Math.round(c.apparent_temperature)}°C</span></div></div>
+      <div class="kv"><div><small>Wind</small><b>${Math.round(c.wind_speed_10m)} km/h ${dirs[Math.round(c.wind_direction_10m / 45) % 8]}</b></div><div><small>Gusts</small><b>${Math.round(c.wind_gusts_10m)} km/h</b></div><div><small>Humidity</small><b>${c.relative_humidity_2m}%</b></div><div><small>Pressure</small><b>${Math.round(c.pressure_msl)} hPa</b></div><div><small>UV now / max</small><b>${c.uv_index ?? '–'} / ${d.uv_index_max?.[0] ?? '–'}</b></div><div><small>Visibility</small><b>${c.visibility != null ? (c.visibility / 1000).toFixed(1) + ' km' : '–'}</b></div><div><small>Sunrise</small><b>${new Date(d.sunrise[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b></div><div><small>Sunset</small><b>${new Date(d.sunset[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b></div></div>`;
     const h = o.value.hourly, now = new Date(c.time).getTime();
     let i0 = h.time.findIndex(t => new Date(t).getTime() >= now); if (i0 < 0) i0 = 0;
     $('#hourly').innerHTML = hourlySvg(h.time.slice(i0, i0 + 24), h.temperature_2m.slice(i0, i0 + 24), h.precipitation_probability.slice(i0, i0 + 24));
@@ -206,7 +206,7 @@ async function loadWeather() {
 
   if (n.status === 'fulfilled') {
     const per = n.value.f.properties.periods.slice(0, 14);
-    $('#days').innerHTML = per.map(p => `<div class="day" title="${esc(p.detailedForecast)}"><b>${esc(p.name)}</b><span class="t">${p.temperature}°${p.temperatureUnit}</span><br><span class="mute">${esc(p.shortForecast)}</span><br><small class="mute">${esc(p.windSpeed)} ${esc(p.windDirection)}</small></div>`).join('');
+    $('#days').innerHTML = per.map(p => { const tc = p.temperatureUnit === 'F' ? Math.round((p.temperature - 32) * 5 / 9) : p.temperature, wind = String(p.windSpeed || '').replace(/(\d+)/g, m => Math.round(m * 1.609)).replace(/mph/, 'km/h'); return `<div class="day"><b>${esc(p.name)}</b><span class="t">${tc}°C</span><br><span class="mute">${esc(p.shortForecast)}</span><br><small class="mute">${esc(wind)} ${esc(p.windDirection)}</small></div>`; }).join('');
     const al = n.value.a.features;
     $('#alerts').className = '';
     $('#alerts').innerHTML = al.length ? al.map(a => { const p = a.properties; return `<details class="alert ${/Severe|Extreme/.test(p.severity) ? 'sev' : ''}"><summary>${esc(p.event)} — ${esc(p.headline || '')}</summary><p>${esc(p.description)}\n\n${esc(p.instruction || '')}</p></details>`; }).join('') : '<span class="ok">No active weather alerts for this location.</span>';
@@ -286,22 +286,22 @@ async function loadDemo() {
 
 
 /* ---------- traffic cameras ---------- */
-const miles = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 3959 * 2 * Math.asin(Math.sqrt(h)); };
+const km = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 6371 * 2 * Math.asin(Math.sqrt(h)); };
 async function loadCams() {
   const { lat, lon, st } = S, srcs = [], notes = [];
   // NYC DOT: bundled list (their API sends no CORS header); images load live from NYC DOT
-  if (miles(lat, lon, 40.73, -73.98) < 45) srcs.push(j('cameras-nyc.json').then(a => a.map(([id, n, la, lo]) => ({ n, lat: la, lon: lo, img: `https://webcams.nyctmc.org/api/cameras/${id}/image`, src: 'NYC DOT', link: 'https://webcams.nyctmc.org/' }))));
+  if (km(lat, lon, 40.73, -73.98) < 70) srcs.push(j('cameras-nyc.json').then(a => a.map(([id, n, la, lo]) => ({ n, lat: la, lon: lo, img: `https://webcams.nyctmc.org/api/cameras/${id}/image`, src: 'NYC DOT', link: 'https://webcams.nyctmc.org/' }))));
   // Caltrans: all 12 districts, keyless
   if (st === 'CA') srcs.push(Promise.allSettled([...Array(12)].map((_, i) => { const d = String(i + 1).padStart(2, '0'); return j(`https://cwwp2.dot.ca.gov/data/d${i + 1}/cctv/cctvStatusD${d}.json`); })).then(rs => rs.flatMap(r => r.status === 'fulfilled' ? r.value.data : []).map(x => x.cctv).filter(c => c && String(c.inService) === 'true' && /^https?:/.test(c.imageData?.static?.currentImageURL || '')).map(c => ({ n: `${c.location.locationName}${c.location.nearbyPlace ? ' (' + c.location.nearbyPlace + ')' : ''}`, lat: +c.location.latitude, lon: +c.location.longitude, img: c.imageData.static.currentImageURL, src: 'Caltrans', link: 'https://cwwp2.dot.ca.gov/vm/iframemap.htm' }))));
   // Windy Webcams: nationwide, needs a free key
   let key = ''; try { key = localStorage.getItem('windyKey') || ''; } catch {}
-  if (key) srcs.push(j(`https://api.windy.com/webcams/api/v3/webcams?nearby=${lat},${lon},30&limit=20&include=location,images`, { headers: { 'x-windy-api-key': key } }).then(d => (d.webcams || []).map(w => ({ n: w.title, lat: w.location?.latitude, lon: w.location?.longitude, img: w.images?.current?.preview || w.images?.current?.thumbnail, src: 'Windy', link: 'https://www.windy.com/webcams/' + w.webcamId })).filter(c => c.img)));
+  if (key) srcs.push(j(`https://api.windy.com/webcams/api/v3/webcams?nearby=${lat},${lon},50&limit=20&include=location,images`, { headers: { 'x-windy-api-key': key } }).then(d => (d.webcams || []).map(w => ({ n: w.title, lat: w.location?.latitude, lon: w.location?.longitude, img: w.images?.current?.preview || w.images?.current?.thumbnail, src: 'Windy', link: 'https://www.windy.com/webcams/' + w.webcamId })).filter(c => c.img)));
   const rs = await Promise.allSettled(srcs);
   rs.forEach(r => r.status === 'rejected' && notes.push(r.reason.message));
-  const cams = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []).map(c => ({ ...c, d: miles(lat, lon, c.lat, c.lon) })).filter(c => isFinite(c.d) && c.d < 25).sort((a, b) => a.d - b.d).slice(0, 12);
+  const cams = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []).map(c => ({ ...c, d: km(lat, lon, c.lat, c.lon) })).filter(c => isFinite(c.d) && c.d < 40).sort((a, b) => a.d - b.d).slice(0, 12);
   const q = encodeURIComponent(`${S.city} ${S.st}`);
   const fallback = `<div class="mute" style="grid-column:1/-1">No camera feed wired up for this area yet${notes.length ? ' (' + esc(notes.join('; ')) + ')' : ''}. Try: <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(S.state)}+511+traffic+cameras">${esc(S.state)} 511 / DOT camera map ↗</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam+live&sp=EgJAAQ%253D%253D">YouTube live traffic cams ↗</a> · <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}+traffic+cameras">search ↗</a>. Or add a free Windy key below for nationwide coverage.</div>`;
-  $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" data-src="${esc(c.img)}" ${c.src === 'Windy' ? 'data-nobust' : ''} src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} mi · ${c.src}</small></div></a>`).join('') : fallback;
+  $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" data-src="${esc(c.img)}" ${c.src === 'Windy' ? 'data-nobust' : ''} src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} km · ${c.src}</small></div></a>`).join('') : fallback;
   drawCamMap(cams);
   $('#camNote').textContent = cams.length ? 'nearest first · snapshots refresh every 10 s' : '';
 }
@@ -323,7 +323,7 @@ function drawCamMap(cams) {
   const icon = (t, cls) => L.divIcon({ className: '', html: `<div class="pin ${cls || ''}">${t}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
   const pts = [[S.lat, S.lon]];
   L.marker([S.lat, S.lon], { icon: icon('★', 'home'), zIndexOffset: 1000 }).addTo(camMap).bindTooltip(`Zip ${S.zip} centre`);
-  cams.forEach((c, k) => { L.marker([c.lat, c.lon], { icon: icon(k + 1) }).addTo(camMap).bindTooltip(`${k + 1}. ${c.n} (${c.d.toFixed(1)} mi)`); pts.push([c.lat, c.lon]); });
+  cams.forEach((c, k) => { L.marker([c.lat, c.lon], { icon: icon(k + 1) }).addTo(camMap).bindTooltip(`${k + 1}. ${c.n} (${c.d.toFixed(1)} km)`); pts.push([c.lat, c.lon]); });
   if (cams.length) camMap.fitBounds(pts, { padding: [24, 24], maxZoom: 15 });
   setTimeout(() => camMap.invalidateSize(), 100);
 }
