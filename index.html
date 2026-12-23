@@ -14,7 +14,7 @@
   h1{font-size:18px;margin:0;letter-spacing:.3px} h1 span{color:var(--acc)}
   form{display:flex;gap:8px}
   input,select,button{background:#0b0e13;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
-  input#zip{width:120px;font-size:16px;letter-spacing:2px}
+  input#zip{width:min(340px,60vw);font-size:15px}
   button{cursor:pointer;background:var(--acc);color:#04111f;border:0;font-weight:600} button.ghost{background:#0b0e13;color:var(--txt);border:1px solid var(--line);font-weight:500}
   #place{font-size:16px;font-weight:600} #stamp{color:var(--mute);margin-left:auto;font-size:12px}
   main{padding:16px 20px 40px;display:grid;grid-template-columns:repeat(12,1fr);gap:16px;max-width:1500px;margin:auto}
@@ -43,6 +43,8 @@
   #camMap{height:380px;border-radius:8px;background:#e8e6e0}
   .num{position:absolute;top:6px;left:6px;z-index:2;background:#4da3ff;color:#04111f;font-weight:700;font-size:12px;min-width:22px;height:22px;border-radius:99px;display:flex;align-items:center;justify-content:center;border:2px solid #0e1116}
   .pin{background:#4da3ff;color:#04111f;font-weight:700;font-size:12px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;width:24px;height:24px}
+  .pin{transition:transform .15s} .pin.hi{transform:scale(1.9);animation:wob .4s ease-in-out infinite;box-shadow:0 0 0 4px #4da3ff66} @keyframes wob{0%,100%{translate:0 0}25%{translate:-3px 0}75%{translate:3px 0}}
+  .cam.hl{outline:2px solid var(--acc);transform:translateY(-2px)} .cam{transition:transform .15s}
   .pin.home{background:#f85149;color:#fff}
   .cam{position:relative}
   #cams{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
@@ -54,12 +56,12 @@
 <body>
 <header>
   <h1>ZIP <span>Pulse</span></h1>
-  <form id="f"><input id="zip" inputmode="numeric" maxlength="5" placeholder="94103" autocomplete="off"><button>Go</button><button type="button" class="ghost" id="loc" title="Use my current location">📍 My location</button></form>
+  <form id="f"><input id="zip" placeholder="Zip code or full address" aria-label="Zip code or full address" autocomplete="off"><button>Go</button><button type="button" class="ghost" id="loc" title="Use my current location">📍 My location</button></form>
   <span id="place"></span>
   <button class="ghost" id="refresh" title="Refresh all panels">↻ Refresh</button>
   <span id="stamp"></span>
 </header>
-<main id="main"><div id="empty">Enter a 5-digit US zip code to load weather, traffic, news, live streams and local facts.</div></main>
+<main id="main"><div id="empty">Enter a US zip code or full address (or tap “My location”) to load weather, traffic, news, live streams and local facts.</div></main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -88,36 +90,57 @@ $('#loc').addEventListener('click', () => {
       const { latitude: la, longitude: lo } = pos.coords;
       const r = await j(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${la}&lon=${lo}`);
       if (r.address?.country_code !== 'us') throw new Error('Your location is outside the US');
-      const m = String(r.address.postcode || '').match(/\d{5}/);
-      if (!m) throw new Error('No zip code found for your location');
-      go(m[0]);
+      const geo = fromNominatim({ ...r, lat: la, lon: lo }, 'My location');
+      geo.label = 'My location · ' + [geo.city, [geo.st, geo.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+      curQ = ''; $('#zip').value = ''; if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+      activate(geo);
     } catch (e) { st.innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
-  }, err => { st.innerHTML = '<span class="err">' + (err.code === 1 ? 'Location permission denied. Allow it in your browser, or type a zip.' : 'Could not get your location') + '</span>'; }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+  }, err => { st.innerHTML = '<span class="err">' + (err.code === 1 ? 'Location permission denied. Allow it in your browser, or type a zip or address.' : 'Could not get your location') + '</span>'; }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
 });
-$('#refresh').addEventListener('click', () => S.zip && load(S.zip, true));
-addEventListener('hashchange', () => { const z = location.hash.slice(1); if (/^\d{5}$/.test(z) && z !== S.zip) go(z); });
+$('#refresh').addEventListener('click', () => S.city && activate(S));
+let curQ = '';
+addEventListener('hashchange', () => { const z = location.hash.slice(1); if (/^\d{5}$/.test(z) && z !== curQ) go(z); });
 const start = location.hash.slice(1) || (() => { try { return localStorage.getItem('zip'); } catch { return ''; } })();
-if (/^\d{5}$/.test(start || '')) go(start);
+if (start) go(start);
 
-function go(zip) {
-  if (!/^\d{5}$/.test(zip)) { $('#place').innerHTML = '<span class="err">Enter a 5-digit zip</span>'; return; }
-  $('#zip').value = zip; location.hash = zip;
-  try { localStorage.setItem('zip', zip); } catch {}
-  load(zip);
+const NOM = 'https://nominatim.openstreetmap.org';
+function fromNominatim(r, label) {
+  const a = r.address || {};
+  const zip = (String(a.postcode || '').match(/\d{5}/) || [''])[0];
+  const city = a.city || a.town || a.village || a.hamlet || a.suburb || a.county || '';
+  const st = String(a['ISO3166-2-lvl4'] || '').replace('US-', '');
+  const street = [a.house_number, a.road].filter(Boolean).join(' ');
+  return { zip, city, st, state: a.state || st, lat: +r.lat, lon: +r.lon, isAddr: true, label: label || [street, city, [st, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') };
+}
+async function resolve(q) {
+  if (/^\d{5}$/.test(q)) {
+    try {
+      const z = await j('https://api.zippopotam.us/us/' + q), p = z.places[0];
+      return { zip: q, city: p['place name'], st: p['state abbreviation'], state: p.state, lat: +p.latitude, lon: +p.longitude, label: `${p['place name']}, ${p['state abbreviation']} ${q}` };
+    } catch { throw new Error('Zip ' + q + ' not found'); }
+  }
+  if (q.length < 5) throw new Error('Enter a 5-digit zip or a full street address');
+  const r = (await j(`${NOM}/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=us&q=${encodeURIComponent(q)}`))[0];
+  if (!r) throw new Error('Address not found. Try adding the city and state.');
+  let geo = fromNominatim(r);
+  if (!geo.zip) { try { const rv = await j(`${NOM}/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${geo.lat}&lon=${geo.lon}`); geo.zip = fromNominatim(rv).zip; geo.label = geo.label.replace(/,?\s*$/, '') + (geo.zip ? ' ' + geo.zip : ''); } catch {} }
+  return geo;
 }
 
-async function load(zip) {
+async function go(q) {
+  q = String(q || '').trim(); if (!q) return;
+  curQ = q; $('#zip').value = q;
+  if (/^\d{5}$/.test(q)) location.hash = q; else if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  try { localStorage.setItem('zip', q); } catch {}
+  $('#place').textContent = 'Looking up ' + q + '…';
+  try { activate(await resolve(q)); } catch (e) { $('#place').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+}
+
+function activate(geo) {
   timers.forEach(clearInterval); timers = [];
-  $('#place').textContent = 'Looking up ' + zip + '…';
-  let geo;
-  try {
-    const z = await j('https://api.zippopotam.us/us/' + zip);
-    const p = z.places[0];
-    geo = { zip, city: p['place name'], st: p['state abbreviation'], state: p.state, lat: +p.latitude, lon: +p.longitude };
-  } catch (e) { $('#place').innerHTML = '<span class="err">Zip ' + esc(zip) + ' not found</span>'; return; }
   S = geo;
-  $('#place').textContent = `${geo.city}, ${geo.st} ${geo.zip}`;
-  document.title = `${geo.city}, ${geo.st} – ZIP Pulse`;
+  $('#place').textContent = geo.label;
+  document.title = `${geo.city || geo.label} – ZIP Pulse`;
   render();
   const run = (fn, ms) => { fn(); if (ms) timers.push(setInterval(fn, ms)); };
   run(loadWeather, REFRESH_MS.weather); run(loadNews, REFRESH_MS.news); run(loadCrime, REFRESH_MS.news); run(loadQuakes, REFRESH_MS.quakes);
@@ -132,7 +155,7 @@ function render() {
   <section class="card s4"><h2>Current weather &amp; forecast</h2><div id="now" class="mute">Loading…</div></section>
   <section class="card s8"><h2>Next 24 hours <span class="mute" id="hourlyNote"></span></h2><div id="hourly" class="mute">Loading…</div><h2 style="margin-top:14px">7-day forecast <span class="mute">Open-Meteo</span></h2><div id="days" class="days"><span class="mute">Loading…</span></div></section>
 
-  <section class="card s12"><h2>Traffic cameras near this zip <span class="mute" id="camNote"></span></h2>
+  <section class="card s12"><h2>Traffic cameras near this location <span class="mute" id="camNote"></span></h2>
     <div class="camwrap"><div id="camMap"></div><div id="cams"><span class="mute">Searching…</span></div></div>
     <div class="row" style="margin-top:10px;font-size:12px"><span class="mute">More coverage (free Windy key):</span><input id="windyKey" placeholder="Windy Webcams API key" style="width:240px"><button class="ghost" id="saveKey">Save</button><a target="_blank" rel="noopener" href="https://api.windy.com/keys">get a key ↗</a><span class="mute">Stored only in this browser.</span></div></section>
 
@@ -163,6 +186,8 @@ function render() {
   <section class="card s12"><h2>More sources to check</h2><div class="links">${links(g)}</div></section>`;
 
   $('#newsTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#newsTabs button').forEach(x => x.classList.toggle('on', x === b)); S.newsQ = b.dataset.q; loadNews(); });
+  $('#cams').addEventListener('mouseover', e => { const c = e.target.closest('.cam'); if (c) hiPin(+c.dataset.k, true); });
+  $('#cams').addEventListener('mouseout', e => { const c = e.target.closest('.cam'); if (c) hiPin(+c.dataset.k, false); });
   try { $('#ttKey').value = localStorage.getItem('ttKey') || ''; } catch {}
   $('#saveTT').addEventListener('click', () => { try { localStorage.setItem('ttKey', $('#ttKey').value.trim()); } catch {} drawTraffic(); });
   try { $('#windyKey').value = localStorage.getItem('windyKey') || ''; } catch {}
@@ -300,6 +325,7 @@ async function loadQuakes() {
 
 /* ---------- census ---------- */
 async function loadDemo() {
+  if (!S.zip) { $('#demo').innerHTML = '<span class="mute">No zip code found for this address.</span>'; return; }
   const v = 'B01003_001E,B01002_001E,B19013_001E,B25077_001E,B25064_001E,B25003_002E,B25003_001E,B17001_002E,B17001_001E,B08303_001E';
   try {
     const r = await j(`https://api.census.gov/data/2023/acs/acs5?get=NAME,${v}&for=zip%20code%20tabulation%20area:${S.zip}`);
@@ -325,7 +351,7 @@ async function loadCams() {
   const cams = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []).map(c => ({ ...c, d: km(lat, lon, c.lat, c.lon) })).filter(c => isFinite(c.d) && c.d < 40).sort((a, b) => a.d - b.d).slice(0, 12);
   const q = encodeURIComponent(`${S.city} ${S.st}`);
   const fallback = `<div class="mute" style="grid-column:1/-1">No camera feed wired up for this area yet${notes.length ? ' (' + esc(notes.join('; ')) + ')' : ''}. Try: <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(S.state)}+511+traffic+cameras">${esc(S.state)} 511 / DOT camera map ↗</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam+live&sp=EgJAAQ%253D%253D">YouTube live traffic cams ↗</a> · <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}+traffic+cameras">search ↗</a>. Or add a free Windy key below for nationwide coverage.</div>`;
-  $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" data-src="${esc(c.img)}" ${c.src === 'Windy' ? 'data-nobust' : ''} src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} km · ${c.src}</small></div></a>`).join('') : fallback;
+  $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" data-k="${k}" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" data-src="${esc(c.img)}" ${c.src === 'Windy' ? 'data-nobust' : ''} src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} km · ${c.src}</small></div></a>`).join('') : fallback;
   drawCamMap(cams);
   $('#camNote').textContent = cams.length ? 'nearest first · snapshots refresh every 10 s' : '';
 }
@@ -359,7 +385,9 @@ function baseTiles(m) {
   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(m);
   osm.on('tileerror', () => { if (fell || ++errs < 3) return; fell = true; m.removeLayer(osm); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles © Esri', maxZoom: 19 }).addTo(m); });
 }
-let camMap, camRO;
+let camMap, camRO, camMarkers = [];
+function hiPin(k, on) { const m = camMarkers[k]; if (!m) return; const e = m.getElement()?.querySelector('.pin'); if (e) e.classList.toggle('hi', on); m.setZIndexOffset(on ? 2000 : 0); }
+function hiCard(k, on) { const c = document.querySelector(`#cams .cam[data-k="${k}"]`); if (c) c.classList.toggle('hl', on); }
 function drawCamMap(cams) {
   const el = $('#camMap');
   if (typeof L === 'undefined') { el.innerHTML = '<div class="err" style="padding:12px">Map library failed to load (check your connection or ad blocker).</div>'; return; }
@@ -369,11 +397,12 @@ function drawCamMap(cams) {
   baseTiles(camMap);
   const icon = (t, cls) => L.divIcon({ className: '', html: `<div class="pin ${cls || ''}">${t}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
   const pts = [[S.lat, S.lon]];
-  L.marker([S.lat, S.lon], { icon: icon('★', 'home'), zIndexOffset: 1000 }).addTo(camMap).bindTooltip(`Zip ${S.zip} centre`);
-  cams.forEach((c, k) => { L.marker([c.lat, c.lon], { icon: icon(k + 1) }).addTo(camMap).bindTooltip(`${k + 1}. ${c.n} (${c.d.toFixed(1)} km)`); pts.push([c.lat, c.lon]); });
+  L.marker([S.lat, S.lon], { icon: icon('★', 'home'), zIndexOffset: 1000 }).addTo(camMap).bindTooltip(S.isAddr ? 'Your location' : `Zip ${S.zip} centre`);
+  camMarkers = [];
+  cams.forEach((c, k) => { const m = L.marker([c.lat, c.lon], { icon: icon(k + 1) }).addTo(camMap).bindTooltip(`${k + 1}. ${c.n} (${c.d.toFixed(1)} km)`); m.on('mouseover', () => hiCard(k, true)); m.on('mouseout', () => hiCard(k, false)); m.on('click', () => document.querySelector(`#cams .cam[data-k="${k}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); camMarkers.push(m); pts.push([c.lat, c.lon]); });
   if (cams.length > 1) camMap.fitBounds(pts, { padding: [30, 30], maxZoom: 16 });
   else if (cams.length === 1) camMap.setView(pts[1], 15);
-  else { const n = L.control({ position: 'bottomleft' }); n.onAdd = () => { const d = L.DomUtil.create('div'); d.style.cssText = 'background:#171c24ee;color:#e6eaf0;padding:6px 10px;border-radius:6px;font-size:12px;max-width:220px'; d.textContent = 'No camera feeds within 40 km of this zip yet.'; return d; }; n.addTo(camMap); }
+  else { const n = L.control({ position: 'bottomleft' }); n.onAdd = () => { const d = L.DomUtil.create('div'); d.style.cssText = 'background:#171c24ee;color:#e6eaf0;padding:6px 10px;border-radius:6px;font-size:12px;max-width:220px'; d.textContent = 'No camera feeds within 40 km of this location yet.'; return d; }; n.addTo(camMap); }
   camRO = new ResizeObserver(() => camMap && camMap.invalidateSize()); camRO.observe(el);
   setTimeout(() => camMap && camMap.invalidateSize(), 100);
 }
