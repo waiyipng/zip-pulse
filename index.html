@@ -40,7 +40,7 @@
   .aqi{display:inline-block;padding:2px 8px;border-radius:99px;color:#04111f;font-weight:700}
   table{width:100%;border-collapse:collapse} td{padding:4px 0;border-bottom:1px solid var(--line)} td:last-child{text-align:right;font-weight:600}
   .camwrap{display:grid;grid-template-columns:minmax(280px,5fr) 7fr;gap:12px} @media(max-width:1000px){.camwrap{grid-template-columns:1fr}}
-  #camMap{min-height:340px;height:100%;border-radius:8px}
+  #camMap{height:380px;border-radius:8px;background:#1b212b}
   .num{position:absolute;top:6px;left:6px;z-index:2;background:#4da3ff;color:#04111f;font-weight:700;font-size:12px;min-width:22px;height:22px;border-radius:99px;display:flex;align-items:center;justify-content:center;border:2px solid #0e1116}
   .pin{background:#4da3ff;color:#04111f;font-weight:700;font-size:12px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;width:24px;height:24px}
   .pin.home{background:#f85149;color:#fff}
@@ -348,24 +348,33 @@ function drawTraffic() {
   }
   box.innerHTML = '<div id="trafMap" style="height:400px;border-radius:8px"></div><div class="mute" style="font-size:12px;margin-top:6px">Green = free flow, red = slow, dark red = stopped. Flow tiles by TomTom, refreshed on load.</div>';
   trafMap = L.map('trafMap').setView([S.lat, S.lon], 12);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap, © CARTO', maxZoom: 18 }).addTo(trafMap);
+  baseTiles(trafMap);
   L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=${encodeURIComponent(key)}&t=${Date.now()}`, { opacity: .85, maxZoom: 18, attribution: '© TomTom' }).addTo(trafMap);
   L.marker([S.lat, S.lon]).addTo(trafMap).bindTooltip(`${S.city}, ${S.st} ${S.zip}`);
   setTimeout(() => trafMap && trafMap.invalidateSize(), 100);
 }
-let camMap;
+function baseTiles(m) {
+  let fell = false;
+  const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap, © CARTO', maxZoom: 18 }).addTo(m);
+  dark.on('tileerror', () => { if (fell) return; fell = true; m.removeLayer(dark); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(m); });
+}
+let camMap, camRO;
 function drawCamMap(cams) {
   const el = $('#camMap');
-  if (typeof L === 'undefined') { el.innerHTML = '<span class="err">Map library failed to load.</span>'; return; }
-  if (camMap) camMap.remove();
+  if (typeof L === 'undefined') { el.innerHTML = '<div class="err" style="padding:12px">Map library failed to load (check your connection or ad blocker).</div>'; return; }
+  if (camRO) camRO.disconnect();
+  if (camMap) { camMap.remove(); camMap = null; }
   camMap = L.map(el, { zoomControl: true, scrollWheelZoom: false }).setView([S.lat, S.lon], 12);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap, © CARTO', maxZoom: 18 }).addTo(camMap);
+  baseTiles(camMap);
   const icon = (t, cls) => L.divIcon({ className: '', html: `<div class="pin ${cls || ''}">${t}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
   const pts = [[S.lat, S.lon]];
   L.marker([S.lat, S.lon], { icon: icon('★', 'home'), zIndexOffset: 1000 }).addTo(camMap).bindTooltip(`Zip ${S.zip} centre`);
   cams.forEach((c, k) => { L.marker([c.lat, c.lon], { icon: icon(k + 1) }).addTo(camMap).bindTooltip(`${k + 1}. ${c.n} (${c.d.toFixed(1)} km)`); pts.push([c.lat, c.lon]); });
-  if (cams.length) camMap.fitBounds(pts, { padding: [24, 24], maxZoom: 15 });
-  setTimeout(() => camMap.invalidateSize(), 100);
+  if (cams.length > 1) camMap.fitBounds(pts, { padding: [30, 30], maxZoom: 16 });
+  else if (cams.length === 1) camMap.setView(pts[1], 15);
+  else { const n = L.control({ position: 'bottomleft' }); n.onAdd = () => { const d = L.DomUtil.create('div'); d.style.cssText = 'background:#171c24ee;color:#e6eaf0;padding:6px 10px;border-radius:6px;font-size:12px;max-width:220px'; d.textContent = 'No camera feeds within 40 km of this zip yet.'; return d; }; n.addTo(camMap); }
+  camRO = new ResizeObserver(() => camMap && camMap.invalidateSize()); camRO.observe(el);
+  setTimeout(() => camMap && camMap.invalidateSize(), 100);
 }
 
 /* ---------- map + radar ---------- */
@@ -374,7 +383,7 @@ async function loadMap() {
   if (typeof L === 'undefined') { $('#map').innerHTML = '<span class="err">Map library failed to load (check network).</span>'; return; }
   if (map) map.remove();
   map = L.map('map', { zoomControl: true }).setView([S.lat, S.lon], 8);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap, © CARTO', maxZoom: 14 }).addTo(map);
+  baseTiles(map);
   L.marker([S.lat, S.lon]).addTo(map).bindPopup(`${S.city}, ${S.st} ${S.zip}`);
   try {
     const m = await j('https://api.rainviewer.com/public/weather-maps.json');
