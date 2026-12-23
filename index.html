@@ -99,7 +99,7 @@ async function load(zip) {
   document.title = `${geo.city}, ${geo.st} – ZIP Pulse`;
   render();
   const run = (fn, ms) => { fn(); if (ms) timers.push(setInterval(fn, ms)); };
-  run(loadWeather, REFRESH_MS.weather); run(loadNews, REFRESH_MS.news); run(loadQuakes, REFRESH_MS.quakes);
+  run(loadWeather, REFRESH_MS.weather); run(loadNews, REFRESH_MS.news); run(loadCrime, REFRESH_MS.news); run(loadQuakes, REFRESH_MS.quakes);
   loadDemo(); loadMap(); run(loadCams, 5 * 60e3);
 }
 const stamp = () => $('#stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
@@ -108,9 +108,18 @@ const stamp = () => $('#stamp').textContent = 'Updated ' + new Date().toLocaleTi
 function render() {
   const g = S, q = encodeURIComponent(`${g.city} ${g.st}`);
   $('#main').innerHTML = `
-  <section class="card s12" id="alerts" hidden></section>
-  <section class="card s4"><h2>Current weather</h2><div id="now" class="mute">Loading…</div></section>
+  <section class="card s4"><h2>Current weather &amp; forecast</h2><div id="now" class="mute">Loading…</div></section>
   <section class="card s8"><h2>Next 24 hours <span class="mute" id="hourlyNote"></span></h2><div id="hourly" class="mute">Loading…</div><h2 style="margin-top:14px">7-day forecast <span class="mute">NWS</span></h2><div id="days" class="days"><span class="mute">Loading…</span></div></section>
+
+  <section class="card s12"><h2>Traffic cameras near this zip <span class="mute" id="camNote"></span></h2>
+    <div id="cams"><span class="mute">Searching…</span></div>
+    <div class="row" style="margin-top:10px;font-size:12px"><span class="mute">More coverage (free Windy key):</span><input id="windyKey" placeholder="Windy Webcams API key" style="width:240px"><button class="ghost" id="saveKey">Save</button><a target="_blank" rel="noopener" href="https://api.windy.com/keys">get a key ↗</a><span class="mute">Stored only in this browser.</span></div></section>
+
+  <section class="card s6" id="alertCard"><h2>Active alerts around this zip <span class="mute">NWS</span></h2><div id="alerts" class="mute">Loading…</div></section>
+  <section class="card s6"><h2>Crime &amp; safety <span class="mute" id="crimeNote"></span></h2>
+    <div class="news"><ul id="crime" style="max-height:230px"><li class="mute">Loading…</li></ul></div>
+    <div class="links" style="margin-top:10px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))">${crimeLinks(g)}</div>
+    <div class="mute" style="font-size:12px;margin-top:6px">No free public API gives a per-zip crime rate, so this shows recent local safety headlines plus official and map sources.</div></section>
 
   <section class="card s7"><h2>Live news thread <span class="mute" id="newsNote"></span></h2>
     <div class="tabs" id="newsTabs">${[['Local',''],['Traffic','traffic OR crash OR "road closure"'],['Weather','weather OR storm OR forecast'],['Safety','police OR fire OR emergency'],['Business','business OR development OR jobs']].map((t, i) => `<button data-q='${esc(t[1])}' class="${i ? '' : 'on'}">${t[0]}</button>`).join('')}</div>
@@ -125,10 +134,6 @@ function render() {
     <div class="frame" id="traffic"><iframe loading="lazy" src="https://embed.waze.com/iframe?zoom=12&lat=${g.lat}&lon=${g.lon}&ct=livemap&pin=1"></iframe></div>
     <div class="mute" style="font-size:12px;margin-top:6px">Waze live map (crowd-sourced incidents, jams, police, hazards). No free keyless traffic-data API exists, so this embeds the map itself.</div></section>
   <section class="card s5"><h2>Radar &amp; map <span class="mute" id="radarNote"></span></h2><div id="map"></div></section>
-
-  <section class="card s12"><h2>Traffic cameras near this zip <span class="mute" id="camNote"></span></h2>
-    <div id="cams"><span class="mute">Searching…</span></div>
-    <div class="row" style="margin-top:10px;font-size:12px"><span class="mute">More coverage (free Windy key):</span><input id="windyKey" placeholder="Windy Webcams API key" style="width:240px"><button class="ghost" id="saveKey">Save</button><a target="_blank" rel="noopener" href="https://api.windy.com/keys">get a key ↗</a><span class="mute">Stored only in this browser.</span></div></section>
 
   <section class="card s4"><h2>Air quality</h2><div id="air" class="mute">Loading…</div></section>
   <section class="card s4"><h2>Recent earthquakes <span class="mute">≤300 km, 7 d</span></h2><div id="quakes" class="mute">Loading…</div></section>
@@ -197,9 +202,9 @@ async function loadWeather() {
     const per = n.value.f.properties.periods.slice(0, 14);
     $('#days').innerHTML = per.map(p => `<div class="day" title="${esc(p.detailedForecast)}"><b>${esc(p.name)}</b><span class="t">${p.temperature}°${p.temperatureUnit}</span><br><span class="mute">${esc(p.shortForecast)}</span><br><small class="mute">${esc(p.windSpeed)} ${esc(p.windDirection)}</small></div>`).join('');
     const al = n.value.a.features;
-    const box = $('#alerts'); box.hidden = !al.length;
-    box.innerHTML = al.length ? '<h2>Active NWS alerts</h2>' + al.map(a => { const p = a.properties; return `<details class="alert ${/Severe|Extreme/.test(p.severity) ? 'sev' : ''}"><summary>${esc(p.event)} — ${esc(p.headline || '')}</summary><p>${esc(p.description)}\n\n${esc(p.instruction || '')}</p></details>`; }).join('') : '';
-  } else { $('#days').innerHTML = '<span class="err">NWS forecast unavailable (' + esc(n.reason.message) + ')</span>'; }
+    $('#alerts').className = '';
+    $('#alerts').innerHTML = al.length ? al.map(a => { const p = a.properties; return `<details class="alert ${/Severe|Extreme/.test(p.severity) ? 'sev' : ''}"><summary>${esc(p.event)} — ${esc(p.headline || '')}</summary><p>${esc(p.description)}\n\n${esc(p.instruction || '')}</p></details>`; }).join('') : '<span class="ok">No active weather alerts for this location.</span>';
+  } else { $('#days').innerHTML = '<span class="err">NWS forecast unavailable (' + esc(n.reason.message) + ')</span>'; $('#alerts').innerHTML = '<span class="err">Alerts unavailable (' + esc(n.reason.message) + ')</span>'; }
 
   const [lat2, lon2] = [lat, lon];
   j(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat2}&longitude=${lon2}&current=us_aqi,pm2_5,pm10,ozone`).then(a => {
@@ -220,9 +225,8 @@ function hourlySvg(t, temp, pop) {
 }
 
 /* ---------- news ---------- */
-async function loadNews() {
-  const g = S, extra = S.newsQ ? ` (${S.newsQ})` : '';
-  const q = `"${g.city}" ${g.st}${extra} when:2d`;
+async function fetchNews(extra) {
+  const g = S, q = `"${g.city}" ${g.st}${extra ? ` (${extra})` : ''} when:2d`;
   const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
   let items;
   try {
@@ -230,14 +234,29 @@ async function loadNews() {
     items = d.items.map(i => ({ t: i.title, u: i.link, s: i.author || i.title.split(' - ').pop(), d: i.pubDate.replace(' ', 'T') + 'Z' }));
     if (!items.length) throw new Error('empty');
   } catch (e) {
-    try {
-      const d = await j(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${g.city}" sourcecountry:US`)}&mode=artlist&format=json&maxrecords=25&timespan=2d&sort=datedesc`);
-      items = (d.articles || []).map(a => ({ t: a.title, u: a.url, s: a.domain, d: a.seendate.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z') }));
-    } catch (e2) { $('#news').innerHTML = `<li class="err">News unavailable (${esc(e2.message)}). <a target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(g.city + ' ' + g.st)}">Open Google News ↗</a></li>`; return; }
+    const d = await j(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${g.city}" ${extra ? '(' + extra + ')' : ''} sourcecountry:US`)}&mode=artlist&format=json&maxrecords=25&timespan=2d&sort=datedesc`);
+    items = (d.articles || []).map(a => ({ t: a.title, u: a.url, s: a.domain, d: a.seendate.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z') }));
   }
-  items.sort((a, b) => new Date(b.d) - new Date(a.d));
-  $('#news').innerHTML = items.slice(0, 30).map(i => `<li><a target="_blank" rel="noopener" href="${esc(i.u)}">${esc(i.t.replace(/ - [^-]+$/, ''))}</a><br><small>${esc(i.s)} · ${isNaN(new Date(i.d)) ? '' : ago(i.d)}</small></li>`).join('');
-  $('#newsNote').textContent = 'auto-refreshes every 5 min'; stamp();
+  return items.sort((a, b) => new Date(b.d) - new Date(a.d));
+}
+const newsLi = i => `<li><a target="_blank" rel="noopener" href="${esc(i.u)}">${esc(i.t.replace(/ - [^-]+$/, ''))}</a><br><small>${esc(i.s)} · ${isNaN(new Date(i.d)) ? '' : ago(i.d)}</small></li>`;
+async function loadNews() {
+  try {
+    const items = await fetchNews(S.newsQ);
+    $('#news').innerHTML = items.slice(0, 30).map(newsLi).join('') || '<li class="mute">No recent stories found.</li>';
+    $('#newsNote').textContent = 'auto-refreshes every 5 min'; stamp();
+  } catch (e) { $('#news').innerHTML = `<li class="err">News unavailable (${esc(e.message)}). <a target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(S.city + ' ' + S.st)}">Open Google News ↗</a></li>`; }
+}
+async function loadCrime() {
+  try {
+    const items = await fetchNews('police OR crime OR arrest OR shooting OR robbery');
+    $('#crime').innerHTML = items.slice(0, 8).map(newsLi).join('') || '<li class="mute">No recent crime headlines found.</li>';
+    $('#crimeNote').textContent = 'local headlines, last 2 days';
+  } catch (e) { $('#crime').innerHTML = `<li class="err">Headlines unavailable (${esc(e.message)})</li>`; }
+}
+function crimeLinks(g) {
+  const q = encodeURIComponent(`${g.city} ${g.st} ${g.zip}`);
+  return [['FBI Crime Data Explorer', 'Official city/agency stats', 'https://cde.ucr.cjis.gov/'], ['Crime rate for this zip', 'Search results', `https://www.google.com/search?q=${g.zip}+crime+rate`], ['Crime map', 'Recent incidents nearby', `https://www.google.com/search?q=${q}+crime+map`], ['SpotCrime', 'Incident map', 'https://spotcrime.com/'], ['CrimeMapping', 'Police-reported incidents', 'https://www.crimemapping.com/'], ['Sex offender registry', 'NSOPW national search', 'https://www.nsopw.gov/']].map(l => `<a target="_blank" rel="noopener" href="${l[2]}">${l[0]}<small>${l[1]}</small></a>`).join('');
 }
 
 /* ---------- earthquakes ---------- */
