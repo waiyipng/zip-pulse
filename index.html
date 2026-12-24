@@ -73,10 +73,16 @@ const j = async (url, opt) => { const r = await fetch(url, opt); if (!r.ok) thro
 const ago = d => { const m = Math.max(0, (Date.now() - new Date(d)) / 6e4); return m < 60 ? Math.round(m) + 'm ago' : m < 1440 ? Math.round(m / 60) + 'h ago' : Math.round(m / 1440) + 'd ago'; };
 const REFRESH_MS = { weather: 10 * 60e3, news: 5 * 60e3, quakes: 15 * 60e3 };
 const WMO = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Rime fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Showers',81:'Showers',82:'Violent showers',85:'Snow showers',86:'Snow showers',95:'Thunderstorm',96:'Thunderstorm, hail',99:'Thunderstorm, hail'};
+// ['name', 'v' = fixed live video id | 'c' = channel id (YouTube picks the current live stream), id]
+// Checked against YouTube on 2026-12-23 (embeddable + live). A 24/7 stream's video id can change if the channel restarts it;
+// the "Open on YouTube" link under the player is the fallback, and "Custom" accepts any YouTube link.
 const STREAMS = [
-  ['ABC News Live', 'UCBi2mrWuNuyYy4gbM6fU18Q'], ['NBC News NOW', 'UCeY0bbntWzzVIaj2z3QigXg'], ['CBS News 24/7', 'UC8p1vwvWtl6T73JiExfWs1g'],
-  ['Bloomberg TV', 'UCIALMKvObZNtJ6AmdCLP7Lg'], ['Sky News', 'UCoMdktPbSTixAyNGwb-UYkQ'], ['NASA TV', 'UCLA_DiR1FfKNvjuUpBHmylQ']
+  ['ABC News Live', 'v', 'KQhNZQ_Uag8'], ['NBC News NOW', 'c', 'UCeY0bbntWzzVIaj2z3QigXg'], ['LiveNOW from FOX', 'v', 'C96oohpWBGw'],
+  ['Bloomberg TV', 'c', 'UCIALMKvObZNtJ6AmdCLP7Lg'], ['Sky News', 'v', '53SxFKpbKDE'], ['BBC News', 'v', '-NabWfv-VdA'],
+  ['Al Jazeera English', 'v', 'gCNeDWCI0vo'], ['NASA – live from the ISS', 'v', '-7rurBIgjgw']
 ];
+const streamSrc = s => s[1] === 'v' ? `https://www.youtube.com/embed/${s[2]}?autoplay=1&mute=1` : `https://www.youtube.com/embed/live_stream?channel=${s[2]}&autoplay=1&mute=1`;
+const streamLink = s => s[1] === 'v' ? `https://www.youtube.com/watch?v=${s[2]}` : `https://www.youtube.com/channel/${s[2]}/live`;
 
 let S = {};            // current state
 let timers = [];
@@ -224,6 +230,7 @@ function render() {
     <div class="frame"><iframe id="stream" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <div class="row" style="margin-top:8px"><select id="streamSel">${STREAMS.map((s, i) => `<option value="${i}">${s[0]}</option>`).join('')}<option value="custom">Custom YouTube link…</option></select>
       <input id="streamUrl" placeholder="Paste YouTube live / channel URL" style="flex:1;min-width:140px" hidden></div>
+    <div style="margin-top:6px;font-size:12px"><a id="streamOpen" target="_blank" rel="noopener" href="#">▶ Not playing? Open on YouTube ↗</a></div>
     <div class="mute" style="margin-top:6px;font-size:12px">Find local: <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+news&sp=EgJAAQ%253D%253D">live news</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+webcam&sp=EgJAAQ%253D%253D">webcams</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam&sp=EgJAAQ%253D%253D">traffic cams</a>. Paste any result into “Custom”.</div></section>
 
   <section class="card s7"><h2>Live traffic <span><a target="_blank" rel="noopener" href="https://www.google.com/maps/@${g.lat},${g.lon},12z/data=!5m1!1e1">Google traffic ↗</a> · <a target="_blank" rel="noopener" href="https://www.waze.com/live-map?zoom=12&lat=${g.lat}&lon=${g.lon}">Waze ↗</a></span></h2>
@@ -245,7 +252,7 @@ function render() {
   try { $('#windyKey').value = localStorage.getItem('windyKey') || ''; } catch {}
   $('#saveKey').addEventListener('click', () => { try { localStorage.setItem('windyKey', $('#windyKey').value.trim()); } catch {} loadCams(); });
   const sel = $('#streamSel'), url = $('#streamUrl');
-  const setStream = () => { if (sel.value === 'custom') { url.hidden = false; const id = parseYT(url.value); if (id) $('#stream').src = id; return; } url.hidden = true; $('#stream').src = `https://www.youtube.com/embed/live_stream?channel=${STREAMS[sel.value][1]}&autoplay=1&mute=1`; };
+  const setStream = () => { if (sel.value === 'custom') { url.hidden = false; $('#streamOpen').hidden = true; const id = parseYT(url.value); if (id) $('#stream').src = id; return; } url.hidden = true; $('#stream').src = streamSrc(STREAMS[sel.value]); $('#streamOpen').href = streamLink(STREAMS[sel.value]); $('#streamOpen').hidden = false; };
   sel.addEventListener('change', setStream); url.addEventListener('change', setStream); setStream();
 }
 
