@@ -238,7 +238,7 @@ function activate(geo) {
   render();
   const run = (fn, ms) => { fn(); if (ms) timers.push(setInterval(fn, ms)); };
   run(loadWeather, REFRESH_MS.weather); run(loadNews, REFRESH_MS.news); run(loadCrime, REFRESH_MS.news); run(loadQuakes, REFRESH_MS.quakes);
-  loadDemo(); loadMap(); drawTraffic(); run(loadCams, S.cc === 'SG' ? 30e3 : 5 * 60e3); timers.push(setInterval(refreshCamImages, 10e3));
+  loadDemo(); run(loadCams, S.cc === 'SG' ? 30e3 : 5 * 60e3); timers.push(setInterval(refreshCamImages, 10e3));
   timers.push(setInterval(tickClock, 1000));
 }
 const stamp = () => $('#stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
@@ -260,17 +260,13 @@ function render() {
 
   <section class="card s12"><h2>Traffic cameras near this location <span class="mute" id="camNote"></span></h2>
     <div class="camwrap"><div id="camMap"></div><div id="cams"><span class="mute">Searching…</span></div></div>
-    <div class="row" style="margin-top:10px;font-size:12px"><span class="mute">More coverage (free Windy key):</span><input id="windyKey" placeholder="Windy Webcams API key" style="width:240px"><button class="ghost" id="saveKey">Save</button><a target="_blank" rel="noopener" href="https://api.windy.com/keys">get a key ↗</a><span class="mute">Stored only in this browser.</span></div></section>
-
-  <section class="card s6" id="alertCard"><h2>Active alerts around this location <span class="mute" id="alertSrc"></span></h2><div id="alerts" class="mute">Loading…</div></section>
-  <section class="card s6"><h2>Crime &amp; safety <span class="mute" id="crimeNote"></span></h2>
-    <div class="news"><ul id="crime" style="max-height:230px"><li class="mute">Loading…</li></ul></div>
-    <div class="links" style="margin-top:10px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))">${crimeLinks(g)}</div>
-    <div class="mute" style="font-size:12px;margin-top:6px">No free public API gives a per-zip crime rate, so this shows recent local safety headlines plus official and map sources.</div></section>
+    <details class="keys" style="margin-top:10px;font-size:12px"><summary class="mute" style="cursor:pointer">More camera coverage: free API keys (stored only in this browser)</summary>
+      <div id="keyRows" style="display:grid;gap:6px;margin-top:8px">${[['windyKey', 'Windy Webcams (worldwide)', 'https://api.windy.com/keys', ''], ['on511', '511 Ontario (Canada)', 'https://511on.ca/developers/help', 'CA'], ['ab511', '511 Alberta (Canada)', 'https://511.alberta.ca/developers/help', 'CA'], ['tfnsw', 'Transport for NSW (Australia)', 'https://opendata.transport.nsw.gov.au/user/register', 'AU']].filter(k => !k[3] || k[3] === g.cc).map(k => `<div class="row"><span class="mute" style="min-width:210px">${k[1]}</span><input data-key="${k[0]}" placeholder="API key" style="width:240px"><button class="ghost" data-save="${k[0]}">Save</button><a target="_blank" rel="noopener" href="${k[2]}">get a key ↗</a></div>`).join('')}</div></details></section>
 
   <section class="card s7"><h2>Live news thread <span class="mute" id="newsNote"></span></h2>
     <div class="tabs" id="newsTabs">${[['Local',''],['Traffic','traffic OR crash OR "road closure"'],['Weather','weather OR storm OR forecast'],['Safety','police OR fire OR emergency'],['Business','business OR development OR jobs']].map((t, i) => `<button data-q='${esc(t[1])}' class="${i ? '' : 'on'}">${t[0]}</button>`).join('')}</div>
-    <div class="news"><ul id="news"><li class="mute">Loading…</li></ul></div></section>
+    <div class="news"><ul id="news"><li class="mute">Loading…</li></ul></div>
+    <details style="margin-top:8px;font-size:12px"><summary class="mute" style="cursor:pointer">News not loading? Add a free rss2json key</summary><div class="row" style="margin-top:6px"><input id="rssKey" placeholder="rss2json API key" style="width:220px"><button class="ghost" id="saveRss">Save</button><a target="_blank" rel="noopener" href="https://rss2json.com/">get a key ↗</a></div></details></section>
   <section class="card s5"><h2>Live stream</h2>
     <div class="frame"><iframe id="stream" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <div class="row" style="margin-top:8px"><select id="streamSel">${(() => { const idx = STREAMS.map((_, i) => i), loc = idx.filter(i => STREAMS[i][3] && STREAMS[i][3].includes(g.cc)), rest = idx.filter(i => !loc.includes(i)), o = i => `<option value="${i}">${STREAMS[i][0]}</option>`; return (loc.length ? `<optgroup label="Near ${esc(g.country)}">${loc.map(o).join('')}</optgroup>` : '') + `<optgroup label="${loc.length ? 'Worldwide &amp; elsewhere' : 'Streams'}">${rest.map(o).join('')}</optgroup>`; })()}<option value="custom">Custom YouTube link…</option></select>
@@ -278,10 +274,12 @@ function render() {
     <div style="margin-top:6px;font-size:12px"><a id="streamOpen" target="_blank" rel="noopener" href="#">▶ Not playing? Open on YouTube ↗</a></div>
     <div class="mute" style="margin-top:6px;font-size:12px">Find local: <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+news&sp=EgJAAQ%253D%253D">live news</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+webcam&sp=EgJAAQ%253D%253D">webcams</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam&sp=EgJAAQ%253D%253D">traffic cams</a>. Paste any result into “Custom”.</div></section>
 
-  <section class="card s7"><h2>Live traffic <span><a target="_blank" rel="noopener" href="https://www.google.com/maps/@${g.lat},${g.lon},12z/data=!5m1!1e1">Google traffic ↗</a> · <a target="_blank" rel="noopener" href="https://www.waze.com/live-map?zoom=12&lat=${g.lat}&lon=${g.lon}">Waze ↗</a></span></h2>
-    <div id="trafficBox"></div>
-    <div class="row" style="margin-top:8px;font-size:12px"><span class="mute">Colour-coded traffic flow (free TomTom key):</span><input id="ttKey" placeholder="TomTom API key" style="width:220px"><button class="ghost" id="saveTT">Save</button><a target="_blank" rel="noopener" href="https://developer.tomtom.com/user/register">get a key ↗</a><span class="mute">Stored only in this browser.</span></div></section>
-  <section class="card s5"><h2>Radar &amp; map <span class="mute" id="radarNote"></span></h2><div id="map"></div></section>
+  <section class="card s6" id="alertCard"><h2>Active alerts around this location <span class="mute" id="alertSrc"></span></h2><div id="alerts" class="mute">Loading…</div></section>
+  <section class="card s6"><h2>Crime &amp; safety <span class="mute" id="crimeNote"></span></h2>
+    <div class="news"><ul id="crime" style="max-height:230px"><li class="mute">Loading…</li></ul></div>
+    <div class="links" style="margin-top:10px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))">${crimeLinks(g)}</div>
+    <div class="mute" style="font-size:12px;margin-top:6px">No free public API gives a per-zip crime rate, so this shows recent local safety headlines plus official and map sources.</div></section>
+
 
   <section class="card s4"><h2>Air quality</h2><div id="air" class="mute">Loading…</div></section>
   <section class="card s4"><h2>Recent earthquakes <span class="mute">≤300 km, 7 d</span></h2><div id="quakes" class="mute">Loading…</div></section>
@@ -292,10 +290,10 @@ function render() {
   $('#newsTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#newsTabs button').forEach(x => x.classList.toggle('on', x === b)); S.newsQ = b.dataset.q; loadNews(); });
   $('#cams').addEventListener('mouseover', e => { const c = e.target.closest('.cam'); if (c) hiPin(+c.dataset.k, true); });
   $('#cams').addEventListener('mouseout', e => { const c = e.target.closest('.cam'); if (c) hiPin(+c.dataset.k, false); });
-  try { $('#ttKey').value = localStorage.getItem('ttKey') || ''; } catch {}
-  $('#saveTT').addEventListener('click', () => { try { localStorage.setItem('ttKey', $('#ttKey').value.trim()); } catch {} drawTraffic(); });
-  try { $('#windyKey').value = localStorage.getItem('windyKey') || ''; } catch {}
-  $('#saveKey').addEventListener('click', () => { try { localStorage.setItem('windyKey', $('#windyKey').value.trim()); } catch {} loadCams(); });
+  document.querySelectorAll('#keyRows [data-key]').forEach(i => { try { i.value = localStorage.getItem(i.dataset.key) || ''; } catch {} });
+  $('#keyRows').addEventListener('click', e => { const b = e.target.closest('[data-save]'); if (!b) return; try { localStorage.setItem(b.dataset.save, $('#keyRows [data-key="' + b.dataset.save + '"]').value.trim()); } catch {} loadCams(); });
+  try { $('#rssKey').value = localStorage.getItem('rss2jsonKey') || ''; } catch {}
+  $('#saveRss').addEventListener('click', () => { try { localStorage.setItem('rss2jsonKey', $('#rssKey').value.trim()); } catch {} loadNews(); loadCrime(); });
   const sel = $('#streamSel'), url = $('#streamUrl');
   const setStream = () => { if (sel.value === 'custom') { url.hidden = false; $('#streamOpen').hidden = true; const id = parseYT(url.value); if (id) $('#stream').src = id; return; } url.hidden = true; $('#stream').src = streamSrc(STREAMS[sel.value]); $('#streamOpen').href = streamLink(STREAMS[sel.value]); $('#streamOpen').hidden = false; };
   sel.addEventListener('change', setStream); url.addEventListener('change', setStream); setStream();
@@ -436,18 +434,23 @@ function hourlySvg(t, temp, pop) {
 }
 
 /* ---------- news ---------- */
+const fetchT = (u, ms = 12000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return fetch(u, { signal: c.signal }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r; }).finally(() => clearTimeout(t)); };
 async function fetchNews(extra) {
   const g = S, ed = (CC[g.cc] || CC.US).gn, q = `"${g.city}" ${g.st || (g.cc === 'US' ? '' : g.country)}${extra ? ` (${extra})` : ''} when:2d`;
   const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${ed[0]}&gl=${ed[1]}&ceid=${ed[2]}`;
-  let items;
-  try {
-    const d = await j('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(rss));
-    items = d.items.map(i => ({ t: i.title, u: i.link, s: i.author || i.title.split(' - ').pop(), d: i.pubDate.replace(' ', 'T') + 'Z' }));
-    if (!items.length) throw new Error('empty');
-  } catch (e) {
-    const d = await j(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${g.city}" ${extra ? '(' + extra + ')' : ''} sourcecountry:${(CC[g.cc] || CC.US).fips}`)}&mode=artlist&format=json&maxrecords=25&timespan=2d&sort=datedesc`);
-    items = (d.articles || []).map(a => ({ t: a.title, u: a.url, s: a.domain, d: a.seendate.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z') }));
-  }
+  const parseRss = xml => [...new DOMParser().parseFromString(xml, 'text/xml').querySelectorAll('item')].map(i => { const t = i.querySelector('title')?.textContent || ''; return { t, u: i.querySelector('link')?.textContent || '', s: i.querySelector('source')?.textContent || t.split(' - ').pop(), d: new Date(i.querySelector('pubDate')?.textContent || '').toISOString() }; });
+  let rk = ''; try { rk = localStorage.getItem('rss2jsonKey') || ''; } catch {}
+  const tryers = [
+    async () => (await j('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(rss) + (rk ? '&api_key=' + encodeURIComponent(rk) : ''))).items.map(i => ({ t: i.title, u: i.link, s: i.author || i.title.split(' - ').pop(), d: i.pubDate.replace(' ', 'T') + 'Z' })),
+    async () => parseRss(await (await fetchT('https://api.allorigins.win/raw?url=' + encodeURIComponent(rss))).text()),
+    async () => { const d = await j(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${g.city}" ${extra ? '(' + extra + ')' : ''} sourcecountry:${(CC[g.cc] || CC.US).fips}`)}&mode=artlist&format=json&maxrecords=25&timespan=2d&sort=datedesc`); return (d.articles || []).map(a => ({ t: a.title, u: a.url, s: a.domain, d: a.seendate.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z') })); }
+  ];
+  let items = [], errs = [];
+  for (const f of tryers) { try { items = await f(); if (items.length) break; errs.push('no results'); } catch (e) { errs.push(e.message); } }
+  const ck = 'news:' + rss;
+  if (items.length) { try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), items })); } catch {} }
+  else { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c) { items = c.items; S.newsStale = c.t; } } catch {} }
+  if (!items.length) throw new Error('all news routes failed: ' + errs.join(' / '));
   return items.sort((a, b) => new Date(b.d) - new Date(a.d));
 }
 const newsLi = i => `<li><a target="_blank" rel="noopener" href="${esc(i.u)}">${esc(i.t.replace(/ - [^-]+$/, ''))}</a><br><small>${esc(i.s)} · ${isNaN(new Date(i.d)) ? '' : ago(i.d)}</small></li>`;
@@ -455,7 +458,7 @@ async function loadNews() {
   try {
     const items = await fetchNews(S.newsQ);
     $('#news').innerHTML = items.slice(0, 30).map(newsLi).join('') || '<li class="mute">No recent stories found.</li>';
-    $('#newsNote').textContent = 'auto-refreshes every 5 min'; stamp();
+    $('#newsNote').textContent = S.newsStale ? 'showing saved copy from ' + ago(S.newsStale) + ' (live sources busy)' : 'auto-refreshes every 5 min'; S.newsStale = 0; stamp();
   } catch (e) { $('#news').innerHTML = `<li class="err">News unavailable (${esc(e.message)}). <a target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(S.city + ' ' + (S.st || S.country))}">Open Google News ↗</a></li>`; }
 }
 async function loadCrime() {
@@ -525,6 +528,13 @@ async function loadCams() {
   if (cc === 'FI') srcs.push(j('https://tie.digitraffic.fi/api/weathercam/v1/stations').then(d => d.features.filter(f => f.properties.collectionStatus === 'GATHERING' && (f.properties.presets || []).some(x => x.inCollection !== false)).map(f => { const pr = f.properties.presets.find(x => x.inCollection !== false); return { n: f.properties.name.replace(/_/g, ' '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], img: `https://weathercam.digitraffic.fi/${pr.id}.jpg`, src: 'Digitraffic', link: 'https://liikennetilanne.fintraffic.fi/', slow: true }; })));
   // Queensland (public demo key published in the QLDTraffic API docs); NSW / VIC feeds need their own free keys
   if (cc === 'AU' && lat < -9 && lat > -29.3 && lon > 138 && lon < 154.5) srcs.push(j('https://api.qldtraffic.qld.gov.au/v1/webcams?apikey=3e83add325cbb69ac4d8e5bf433d770b').then(d => d.features.filter(f => f.properties.image_url).map(f => ({ n: f.properties.description, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], img: f.properties.image_url, src: 'QLDTraffic', link: 'https://qldtraffic.qld.gov.au/' }))));
+  const K = n => { try { return localStorage.getItem(n) || ''; } catch { return ''; } };
+  // 511 Ontario / Alberta (Castle Rock ATIS API; free key)
+  [['CA', 'on511', 'https://511on.ca', '511 Ontario'], ['CA', 'ab511', 'https://511.alberta.ca', '511 Alberta']].forEach(([c, kn, base, name]) => {
+    if (cc === c && K(kn)) srcs.push(j(`${base}/api/v2/get/cameras?key=${encodeURIComponent(K(kn))}&format=json`).then(a => (Array.isArray(a) ? a : []).flatMap(x => (x.Views || []).filter(v => v.Url && (v.Status || 'Enabled') === 'Enabled').slice(0, 1).map(v => ({ n: x.Location || x.Roadway || 'Camera', lat: +x.Latitude, lon: +x.Longitude, img: v.Url, src: name, link: base + '/map' })))).catch(e => { throw new Error(name + ': ' + e.message); }));
+  });
+  // Transport for NSW Live Traffic cameras (GeoJSON; key sent as "Authorization: apikey ...")
+  if (cc === 'AU' && K('tfnsw')) srcs.push(j('https://api.transport.nsw.gov.au/v1/live/cameras', { headers: { Authorization: 'apikey ' + K('tfnsw') } }).then(d => (d.features || []).map(f => ({ n: f.properties.title || f.properties.region || 'NSW camera', lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], img: f.properties.href, src: 'Transport for NSW', link: 'https://www.livetraffic.com/' })).filter(c => c.img)).catch(e => { throw new Error('TfNSW: ' + e.message + ' (the browser may be blocked by CORS)'); }));
   // Windy Webcams: worldwide, needs a free key
   let key = ''; try { key = localStorage.getItem('windyKey') || ''; } catch {}
   if (key) srcs.push(j(`https://api.windy.com/webcams/api/v3/webcams?nearby=${lat},${lon},50&limit=20&include=location,images`, { headers: { 'x-windy-api-key': key } }).then(d => (d.webcams || []).map(w => ({ n: w.title, lat: w.location?.latitude, lon: w.location?.longitude, img: w.images?.current?.preview || w.images?.current?.thumbnail, src: 'Windy', link: 'https://www.windy.com/webcams/' + w.webcamId, nobust: true })).filter(c => c.img)));
