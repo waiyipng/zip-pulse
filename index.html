@@ -52,18 +52,24 @@
   #cams{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
   .cam{background:#0f1319;border:1px solid var(--line);border-radius:8px;overflow:hidden} .cam img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#000}
   .cam div{padding:6px 8px;font-size:12px} .cam b{display:block;font-size:13px} .cam small{color:var(--mute)}
+  #where .wrow{display:grid;grid-template-columns:1.2fr 1fr 1.4fr;gap:18px;align-items:center} @media(max-width:1000px){#where .wrow{grid-template-columns:1fr}}
+  .wcity{font-size:26px;font-weight:700;line-height:1.15} .wsub{font-size:15px;margin-top:2px} .wco{color:var(--mute);margin-top:6px;font-size:13px} .wco b{color:var(--txt);font-variant-numeric:tabular-nums}
+  .clock{font-size:40px;font-weight:300;font-variant-numeric:tabular-nums;line-height:1} .cdate{margin-top:4px} .ctz{color:var(--mute);font-size:12px;margin-top:2px}
+  .dayrow{display:flex;gap:16px;flex-wrap:wrap;font-size:13px} .dayrow b{font-variant-numeric:tabular-nums}
+  .bar{position:relative;height:10px;border-radius:99px;background:linear-gradient(90deg,#1b2a4a,#f0b429 20%,#f0b429 80%,#1b2a4a);margin:10px 0 6px;opacity:.9} .bar i{position:absolute;top:-4px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #0e1116,0 0 12px #f0b429;display:flex;align-items:center;justify-content:center;font-size:11px;font-style:normal}
+  select#cty{max-width:130px}
   #empty{grid-column:span 12;text-align:center;padding:80px 0;color:var(--mute)}
 </style>
 </head>
 <body>
 <header>
   <h1>ZIP <span>Pulse</span></h1>
-  <form id="f"><span class="acw"><input id="zip" placeholder="Zip code or full address" aria-label="Zip code or full address" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="sug"><div id="sug" role="listbox" hidden></div></span><button>Go</button><button type="button" class="ghost" id="loc" title="Use my current location">📍 My location</button></form>
+  <form id="f"><span class="acw"><input id="zip" placeholder="Zip / postcode or full address" aria-label="Zip, postcode or full address" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="sug"><div id="sug" role="listbox" hidden></div></span><select id="cty" aria-label="Country" title="Country (helps with postcodes)"><option value="">All countries</option><option value="US">🇺🇸 United States</option><option value="AU">🇦🇺 Australia</option><option value="NZ">🇳🇿 New Zealand</option><option value="CA">🇨🇦 Canada</option><option value="SG">🇸🇬 Singapore</option><option value="HK">🇭🇰 Hong Kong</option><option value="FI">🇫🇮 Finland</option></select><button>Go</button><button type="button" class="ghost" id="loc" title="Use my current location">📍 My location</button></form>
   <span id="place"></span>
   <button class="ghost" id="refresh" title="Refresh all panels">↻ Refresh</button>
   <span id="stamp"></span>
 </header>
-<main id="main"><div id="empty">Enter a US zip code or full address (or tap “My location”) to load weather, traffic, news, live streams and local facts.</div></main>
+<main id="main"><div id="empty">Enter a zip / postcode or full address in the US, Australia, New Zealand, Canada, Singapore, Hong Kong or Finland (or tap “My location”) to load local time, weather, cameras, news, live streams and facts.</div></main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -73,13 +79,31 @@ const j = async (url, opt) => { const r = await fetch(url, opt); if (!r.ok) thro
 const ago = d => { const m = Math.max(0, (Date.now() - new Date(d)) / 6e4); return m < 60 ? Math.round(m) + 'm ago' : m < 1440 ? Math.round(m / 60) + 'h ago' : Math.round(m / 1440) + 'd ago'; };
 const REFRESH_MS = { weather: 10 * 60e3, news: 5 * 60e3, quakes: 15 * 60e3 };
 const WMO = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Rime fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Showers',81:'Showers',82:'Violent showers',85:'Snow showers',86:'Snow showers',95:'Thunderstorm',96:'Thunderstorm, hail',99:'Thunderstorm, hail'};
-// ['name', 'v' = fixed live video id | 'c' = channel id (YouTube picks the current live stream), id]
-// Checked against YouTube on 2026-12-23 (embeddable + live). A 24/7 stream's video id can change if the channel restarts it;
+const SUP = ['US', 'AU', 'NZ', 'CA', 'SG', 'HK', 'FI'];
+// gn = Google News edition; fips = GDELT country code; plug/volt/emerg are quick travel facts (check official sources for anything critical)
+const CC = {
+  US: { n: 'United States', gn: ['en-US', 'US', 'US:en'], fips: 'US', cap: 'Washington, D.C.', pop: '≈ 335 million', cur: 'US dollar (USD)', lang: 'English', call: '+1', drive: 'Right', emerg: '911', plug: 'Type A/B · 120 V' },
+  AU: { n: 'Australia', gn: ['en-AU', 'AU', 'AU:en'], fips: 'AS', cap: 'Canberra', pop: '≈ 27 million', cur: 'Australian dollar (AUD)', lang: 'English', call: '+61', drive: 'Left', emerg: '000', plug: 'Type I · 230 V' },
+  NZ: { n: 'New Zealand', gn: ['en-NZ', 'NZ', 'NZ:en'], fips: 'NZ', cap: 'Wellington', pop: '≈ 5.3 million', cur: 'New Zealand dollar (NZD)', lang: 'English, Māori, NZ Sign Language', call: '+64', drive: 'Left', emerg: '111', plug: 'Type I · 230 V' },
+  CA: { n: 'Canada', gn: ['en-CA', 'CA', 'CA:en'], fips: 'CA', cap: 'Ottawa', pop: '≈ 41 million', cur: 'Canadian dollar (CAD)', lang: 'English, French', call: '+1', drive: 'Right', emerg: '911', plug: 'Type A/B · 120 V' },
+  SG: { n: 'Singapore', gn: ['en-SG', 'SG', 'SG:en'], fips: 'SN', cap: 'Singapore (city-state)', pop: '≈ 6.1 million', cur: 'Singapore dollar (SGD)', lang: 'English, Mandarin, Malay, Tamil', call: '+65', drive: 'Left', emerg: '999 police · 995 fire/ambulance', plug: 'Type G · 230 V' },
+  HK: { n: 'Hong Kong', gn: ['en-HK', 'HK', 'HK:en'], fips: 'HK', cap: 'Hong Kong SAR (no separate capital)', pop: '≈ 7.5 million', cur: 'Hong Kong dollar (HKD)', lang: 'Cantonese, English', call: '+852', drive: 'Left', emerg: '999', plug: 'Type G · 220 V' },
+  FI: { n: 'Finland', gn: ['fi', 'FI', 'FI:fi'], fips: 'FI', cap: 'Helsinki', pop: '≈ 5.6 million', cur: 'Euro (EUR)', lang: 'Finnish, Swedish', call: '+358', drive: 'Right', emerg: '112', plug: 'Type C/F · 230 V' }
+};
+const flag = cc => /^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map(c => 127397 + c.charCodeAt(0))) : '';
+const fmtCoord = (v, p, n) => Math.abs(v).toFixed(4) + '° ' + (v >= 0 ? p : n);
+// ['name', 'v' = fixed live video id | 'c' = channel id (YouTube picks the current live stream), id, countries (null = anywhere)]
+// Checked against YouTube on 2026-12-23/24 (embeddable + live). A 24/7 stream's video id can change if the channel restarts it;
 // the "Open on YouTube" link under the player is the fallback, and "Custom" accepts any YouTube link.
 const STREAMS = [
-  ['ABC News Live', 'v', 'KQhNZQ_Uag8'], ['NBC News NOW', 'c', 'UCeY0bbntWzzVIaj2z3QigXg'], ['LiveNOW from FOX', 'v', 'C96oohpWBGw'],
-  ['Bloomberg TV', 'c', 'UCIALMKvObZNtJ6AmdCLP7Lg'], ['Sky News', 'v', '53SxFKpbKDE'], ['BBC News', 'v', '-NabWfv-VdA'],
-  ['Al Jazeera English', 'v', 'gCNeDWCI0vo'], ['NASA – live from the ISS', 'v', '-7rurBIgjgw']
+  ['ABC News Live', 'v', 'KQhNZQ_Uag8', ['US']], ['NBC News NOW', 'c', 'UCeY0bbntWzzVIaj2z3QigXg', ['US']], ['LiveNOW from FOX', 'v', 'C96oohpWBGw', ['US']],
+  ['Bloomberg TV', 'c', 'UCIALMKvObZNtJ6AmdCLP7Lg', null], ['Sky News', 'v', '53SxFKpbKDE', null], ['BBC News', 'v', '-NabWfv-VdA', null],
+  ['Al Jazeera English', 'v', 'gCNeDWCI0vo', null], ['NASA – live from the ISS', 'v', '-7rurBIgjgw', null],
+  ['ABC News Australia', 'v', 'vOTiJkg1voo', ['AU', 'NZ']],
+  ['CBC News', 'v', 'GTaENpC2aF0', ['CA']], ['CBC News Toronto', 'v', 'XnKMRk7RLz8', ['CA']], ['CBC News Ottawa', 'v', 'vapwNrS802k', ['CA']], ['CBC British Columbia', 'v', 'OHt8RHPdxrw', ['CA']],
+  ['CBC Calgary', 'v', 'GXan5ROsd08', ['CA']], ['CBC Edmonton', 'v', 'ncgbz1TdPK0', ['CA']], ['CBC Nova Scotia', 'v', 'Utk7BN9X1Dk', ['CA']],
+  ['CNA 24/7 (Asia)', 'v', '-PWMxjBgr0k', ['SG', 'HK']],
+  ['Port of Helsinki – South Harbour cam', 'v', 'CvOB-Is_yYU', ['FI']], ['Port of Helsinki – West Harbour cam', 'v', '6hPWq2IG08M', ['FI']], ['View over Helsinki', 'v', 'I-fAu5oh7qM', ['FI']]
 ];
 const streamSrc = s => s[1] === 'v' ? `https://www.youtube.com/embed/${s[2]}?autoplay=1&mute=1` : `https://www.youtube.com/embed/live_stream?channel=${s[2]}&autoplay=1&mute=1`;
 const streamLink = s => s[1] === 'v' ? `https://www.youtube.com/watch?v=${s[2]}` : `https://www.youtube.com/channel/${s[2]}/live`;
@@ -96,10 +120,10 @@ $('#loc').addEventListener('click', () => {
   navigator.geolocation.getCurrentPosition(async pos => {
     try {
       const { latitude: la, longitude: lo } = pos.coords;
-      const r = await j(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${la}&lon=${lo}`);
-      if (r.address?.country_code !== 'us') throw new Error('Your location is outside the US');
+      const r = await j(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&accept-language=en&zoom=18&lat=${la}&lon=${lo}`);
+      if (!SUP.includes(String(r.address?.country_code || '').toUpperCase())) throw new Error('Your location is outside the supported countries (US, AU, NZ, CA, SG, HK, FI)');
       const geo = fromNominatim({ ...r, lat: la, lon: lo }, 'My location');
-      geo.label = 'My location · ' + [geo.city, [geo.st, geo.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+      geo.label = 'My location · ' + [geo.city, [geo.st, geo.zip].filter(Boolean).join(' '), geo.cc === 'US' ? '' : geo.country].filter(Boolean).join(', ');
       curQ = ''; $('#zip').value = ''; if (location.hash) history.replaceState(null, '', location.pathname + location.search);
       activate(geo);
     } catch (e) { st.innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
@@ -116,12 +140,13 @@ const ABBR = {Alabama:'AL',Alaska:'AK',Arizona:'AZ',Arkansas:'AR',California:'CA
 let sugItems = [], sugIdx = -1, sugTimer, sugSeq = 0;
 const sugBox = () => $('#sug');
 function featToGeo(f) {
-  const p = f.properties, [lon, lat] = f.geometry.coordinates, st = ABBR[p.state] || '';
+  const p = f.properties, [lon, lat] = f.geometry.coordinates, cc = String(p.countrycode || '').toUpperCase(), us = cc === 'US';
+  const st = us ? (ABBR[p.state] || '') : '';
   const city = p.city || p.town || p.village || p.district || p.county || p.name || '';
-  const zip = (String(p.postcode || '').match(/\d{5}/) || [''])[0];
+  const zip = us ? (String(p.postcode || '').match(/\d{5}/) || [''])[0] : String(p.postcode || '').trim();
   const street = [p.housenumber, p.street].filter(Boolean).join(' ');
-  const label = [street || (p.name !== city ? p.name : ''), city, [st, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-  return { zip, city, st, state: p.state || st, lat, lon, isAddr: true, label };
+  const label = [street || (p.name !== city ? p.name : ''), city, [us ? st : p.state, zip].filter(Boolean).join(' '), us ? '' : (CC[cc]?.n || p.country)].filter(Boolean).join(', ');
+  return { zip, city, st, state: p.state || st, region: p.state || '', cc, country: CC[cc]?.n || p.country || '', lat, lon, isAddr: true, label };
 }
 function closeSug() { sugBox().hidden = true; sugItems = []; sugIdx = -1; $('#zip').setAttribute('aria-expanded', 'false'); }
 function paintSug() {
@@ -135,7 +160,7 @@ async function suggest(q) {
     const d = await j(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10&lang=en`);
     if (seq !== sugSeq) return;
     const seen = new Set();
-    sugItems = d.features.filter(f => f.properties.countrycode === 'US' && (f.properties.street || f.properties.housenumber || f.properties.name)).map(featToGeo).filter(g => g.label && !seen.has(g.label) && seen.add(g.label)).slice(0, 6);
+    sugItems = d.features.filter(f => SUP.includes(f.properties.countrycode) && (!$('#cty').value || f.properties.countrycode === $('#cty').value) && (f.properties.street || f.properties.housenumber || f.properties.name)).map(featToGeo).filter(g => g.label && !seen.has(g.label) && seen.add(g.label)).slice(0, 6);
     sugIdx = -1; paintSug();
   } catch { if (seq === sugSeq) closeSug(); }   // autocomplete is optional; typing + Enter still works
 }
@@ -163,25 +188,35 @@ $('#f').addEventListener('submit', () => { sugSeq++; closeSug(); }, true);
 
 const NOM = 'https://nominatim.openstreetmap.org';
 function fromNominatim(r, label) {
-  const a = r.address || {};
-  const zip = (String(a.postcode || '').match(/\d{5}/) || [''])[0];
-  const city = a.city || a.town || a.village || a.hamlet || a.suburb || a.county || '';
-  const st = String(a['ISO3166-2-lvl4'] || '').replace('US-', '');
+  const a = r.address || {}, cc = String(a.country_code || '').toUpperCase(), us = cc === 'US';
+  const zip = us ? (String(a.postcode || '').match(/\d{5}/) || [''])[0] : String(a.postcode || '').split(';')[0].trim();
+  const city = a.city || a.town || a.village || a.hamlet || a.suburb || a.city_district || a.municipality || a.county || a.state || a.country || '';
+  const st = ['US', 'CA', 'AU'].includes(cc) ? String(a['ISO3166-2-lvl4'] || '').replace(/^[A-Z]{2}-/, '') : '';
   const street = [a.house_number, a.road].filter(Boolean).join(' ');
-  return { zip, city, st, state: a.state || st, lat: +r.lat, lon: +r.lon, isAddr: true, label: label || [street, city, [st, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') };
+  const country = CC[cc]?.n || a.country || '';
+  return { zip, city, st, state: a.state || st, region: a.state || a.region || '', cc, country, lat: +r.lat, lon: +r.lon, isAddr: true, label: label || [street, city, [st || (us ? '' : a.state), zip].filter(Boolean).join(' '), us ? '' : country].filter(Boolean).join(', ') };
 }
+const nomSearch = qs => j(`${NOM}/search?format=jsonv2&addressdetails=1&limit=1&accept-language=en&${qs}`).then(a => a[0]);
 async function resolve(q) {
-  if (/^\d{5}$/.test(q)) {
+  const sel = $('#cty').value, codes = (sel || SUP.join(',')).toLowerCase();
+  if (/^\d{5}$/.test(q) && (!sel || sel === 'US')) {
     try {
       const z = await j('https://api.zippopotam.us/us/' + q), p = z.places[0];
-      return { zip: q, city: p['place name'], st: p['state abbreviation'], state: p.state, lat: +p.latitude, lon: +p.longitude, label: `${p['place name']}, ${p['state abbreviation']} ${q}` };
-    } catch { throw new Error('Zip ' + q + ' not found'); }
+      return { zip: q, city: p['place name'], st: p['state abbreviation'], state: p.state, region: p.state, cc: 'US', country: 'United States', lat: +p.latitude, lon: +p.longitude, label: `${p['place name']}, ${p['state abbreviation']} ${q}` };
+    } catch { if (sel === 'US') throw new Error('Zip ' + q + ' not found'); }   // with "All countries", a 5-digit code may be Finnish: fall through
   }
-  if (q.length < 5) throw new Error('Enter a 5-digit zip or a full street address');
-  const r = (await j(`${NOM}/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=us&q=${encodeURIComponent(q)}`))[0];
-  if (!r) throw new Error('Address not found. Try adding the city and state.');
+  const postcodeLike = /^[A-Za-z0-9][A-Za-z0-9 -]{2,8}$/.test(q) && /\d/.test(q);
+  let r;
+  if (postcodeLike && sel) r = await nomSearch(`countrycodes=${codes}&postalcode=${encodeURIComponent(q)}`);
+  else if (postcodeLike && !sel && /^\d{5}$/.test(q)) r = await nomSearch(`countrycodes=fi&postalcode=${q}`);
+  if (!r) {
+    if (q.length < 4) throw new Error('Enter a zip / postcode (pick the country first) or a full address');
+    r = await nomSearch(`countrycodes=${codes}&q=${encodeURIComponent(q)}`);
+  }
+  if (!r) throw new Error('Not found. Try a fuller address, add the city, or pick the country.');
+  if (!SUP.includes(String(r.address?.country_code || '').toUpperCase())) throw new Error('That place is outside the supported countries.');
   let geo = fromNominatim(r);
-  if (!geo.zip) { try { const rv = await j(`${NOM}/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${geo.lat}&lon=${geo.lon}`); geo.zip = fromNominatim(rv).zip; geo.label = geo.label.replace(/,?\s*$/, '') + (geo.zip ? ' ' + geo.zip : ''); } catch {} }
+  if (!geo.zip && geo.cc === 'US') { try { const rv = await j(`${NOM}/reverse?format=jsonv2&addressdetails=1&accept-language=en&zoom=18&lat=${geo.lat}&lon=${geo.lon}`); geo.zip = fromNominatim(rv).zip; geo.label = geo.label.replace(/,?\s*$/, '') + (geo.zip ? ' ' + geo.zip : ''); } catch {} }
   return geo;
 }
 
@@ -196,20 +231,30 @@ async function go(q) {
 
 function activate(geo) {
   timers.forEach(clearInterval); timers = [];
-  S = geo;
+  S = { ...geo, cc: geo.cc || 'US', country: geo.country || 'United States' };
+  geo = S;
   $('#place').textContent = geo.label;
   document.title = `${geo.city || geo.label} – ZIP Pulse`;
   render();
   const run = (fn, ms) => { fn(); if (ms) timers.push(setInterval(fn, ms)); };
   run(loadWeather, REFRESH_MS.weather); run(loadNews, REFRESH_MS.news); run(loadCrime, REFRESH_MS.news); run(loadQuakes, REFRESH_MS.quakes);
-  loadDemo(); loadMap(); drawTraffic(); run(loadCams, 5 * 60e3); timers.push(setInterval(refreshCamImages, 10e3));
+  loadDemo(); loadMap(); drawTraffic(); run(loadCams, S.cc === 'SG' ? 30e3 : 5 * 60e3); timers.push(setInterval(refreshCamImages, 10e3));
+  timers.push(setInterval(tickClock, 1000));
 }
 const stamp = () => $('#stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
 
 /* ---------- layout ---------- */
 function render() {
   const g = S, q = encodeURIComponent(`${g.city} ${g.st}`);
+  const C = CC[g.cc] || CC.US;
   $('#main').innerHTML = `
+  <section class="card s12" id="where"><div class="wrow">
+    <div><h2>Destination</h2><div class="wcity">${esc(g.city || g.label)}</div><div class="wsub">${flag(g.cc)} ${esc(g.country)}${g.region && g.region !== g.city ? ' · ' + esc(g.region) : ''}${g.zip ? ' · ' + esc(g.zip) : ''}</div>
+      <div class="wco">Latitude <b>${fmtCoord(g.lat, 'N', 'S')}</b> · Longitude <b>${fmtCoord(g.lon, 'E', 'W')}</b><br><span title="Signed decimal degrees">(${g.lat.toFixed(5)}, ${g.lon.toFixed(5)})</span></div></div>
+    <div><h2>Local time</h2><div class="clock" id="clock">--:--:--</div><div class="cdate" id="cdate">Finding time zone…</div><div class="ctz" id="ctz"></div></div>
+    <div><h2>Daylight</h2><div id="dayinfo" class="mute">Loading…</div><div class="bar" id="daybarwrap" hidden><i id="daybar">☀</i></div><div class="dayrow" id="daytimes"></div></div>
+  </div></section>
+
   <section class="card s4"><h2>Current weather &amp; forecast</h2><div id="now" class="mute">Loading…</div></section>
   <section class="card s8"><h2>Next 24 hours <span class="mute" id="hourlyNote"></span></h2><div id="hourly" class="mute">Loading…</div><h2 style="margin-top:14px">7-day forecast <span class="mute">Open-Meteo</span></h2><div id="days" class="days"><span class="mute">Loading…</span></div></section>
 
@@ -217,7 +262,7 @@ function render() {
     <div class="camwrap"><div id="camMap"></div><div id="cams"><span class="mute">Searching…</span></div></div>
     <div class="row" style="margin-top:10px;font-size:12px"><span class="mute">More coverage (free Windy key):</span><input id="windyKey" placeholder="Windy Webcams API key" style="width:240px"><button class="ghost" id="saveKey">Save</button><a target="_blank" rel="noopener" href="https://api.windy.com/keys">get a key ↗</a><span class="mute">Stored only in this browser.</span></div></section>
 
-  <section class="card s6" id="alertCard"><h2>Active alerts around this zip <span class="mute">NWS</span></h2><div id="alerts" class="mute">Loading…</div></section>
+  <section class="card s6" id="alertCard"><h2>Active alerts around this location <span class="mute" id="alertSrc"></span></h2><div id="alerts" class="mute">Loading…</div></section>
   <section class="card s6"><h2>Crime &amp; safety <span class="mute" id="crimeNote"></span></h2>
     <div class="news"><ul id="crime" style="max-height:230px"><li class="mute">Loading…</li></ul></div>
     <div class="links" style="margin-top:10px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))">${crimeLinks(g)}</div>
@@ -228,7 +273,7 @@ function render() {
     <div class="news"><ul id="news"><li class="mute">Loading…</li></ul></div></section>
   <section class="card s5"><h2>Live stream</h2>
     <div class="frame"><iframe id="stream" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
-    <div class="row" style="margin-top:8px"><select id="streamSel">${STREAMS.map((s, i) => `<option value="${i}">${s[0]}</option>`).join('')}<option value="custom">Custom YouTube link…</option></select>
+    <div class="row" style="margin-top:8px"><select id="streamSel">${(() => { const idx = STREAMS.map((_, i) => i), loc = idx.filter(i => STREAMS[i][3] && STREAMS[i][3].includes(g.cc)), rest = idx.filter(i => !loc.includes(i)), o = i => `<option value="${i}">${STREAMS[i][0]}</option>`; return (loc.length ? `<optgroup label="Near ${esc(g.country)}">${loc.map(o).join('')}</optgroup>` : '') + `<optgroup label="${loc.length ? 'Worldwide &amp; elsewhere' : 'Streams'}">${rest.map(o).join('')}</optgroup>`; })()}<option value="custom">Custom YouTube link…</option></select>
       <input id="streamUrl" placeholder="Paste YouTube live / channel URL" style="flex:1;min-width:140px" hidden></div>
     <div style="margin-top:6px;font-size:12px"><a id="streamOpen" target="_blank" rel="noopener" href="#">▶ Not playing? Open on YouTube ↗</a></div>
     <div class="mute" style="margin-top:6px;font-size:12px">Find local: <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+news&sp=EgJAAQ%253D%253D">live news</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+live+webcam&sp=EgJAAQ%253D%253D">webcams</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam&sp=EgJAAQ%253D%253D">traffic cams</a>. Paste any result into “Custom”.</div></section>
@@ -240,7 +285,7 @@ function render() {
 
   <section class="card s4"><h2>Air quality</h2><div id="air" class="mute">Loading…</div></section>
   <section class="card s4"><h2>Recent earthquakes <span class="mute">≤300 km, 7 d</span></h2><div id="quakes" class="mute">Loading…</div></section>
-  <section class="card s4"><h2>Area facts <span class="mute">Census ACS</span></h2><div id="demo" class="mute">Loading…</div></section>
+  <section class="card s4"><h2>${g.cc === 'US' ? 'Area facts <span class="mute">Census ACS</span>' : esc(C.n) + ' facts'}</h2><div id="demo" class="mute">Loading…</div></section>
 
   <section class="card s12"><h2>More sources to check</h2><div class="links">${links(g)}</div></section>`;
 
@@ -254,6 +299,7 @@ function render() {
   const sel = $('#streamSel'), url = $('#streamUrl');
   const setStream = () => { if (sel.value === 'custom') { url.hidden = false; $('#streamOpen').hidden = true; const id = parseYT(url.value); if (id) $('#stream').src = id; return; } url.hidden = true; $('#stream').src = streamSrc(STREAMS[sel.value]); $('#streamOpen').href = streamLink(STREAMS[sel.value]); $('#streamOpen').hidden = false; };
   sel.addEventListener('change', setStream); url.addEventListener('change', setStream); setStream();
+  tickClock();
 }
 
 function parseYT(s) {
@@ -266,9 +312,19 @@ function parseYT(s) {
   return '';
 }
 
+const COUNTRY_LINKS = {
+  AU: [['Bureau of Meteorology warnings', 'Official severe weather warnings', 'https://www.bom.gov.au/australia/warnings/'], ['Live Traffic NSW', 'Incidents, cameras, closures (NSW)', 'https://www.livetraffic.com/'], ['VicTraffic', 'Roads and cameras (Victoria)', 'https://traffic.vicroads.vic.gov.au/'], ['QLDTraffic', 'Roads and cameras (Queensland)', 'https://qldtraffic.qld.gov.au/'], ['VicEmergency', 'Fires, floods, warnings (Victoria)', 'https://emergency.vic.gov.au/respond/'], ['NSW Rural Fire Service', 'Fires near me', 'https://www.rfs.nsw.gov.au/fire-information/fires-near-me']],
+  NZ: [['MetService warnings', 'Official weather warnings', 'https://www.metservice.com/warnings/home'], ['NZTA Journeys', 'Road conditions, closures, cameras', 'https://www.journeys.nzta.govt.nz/'], ['GeoNet', 'Quakes, volcanoes, landslides', 'https://www.geonet.org.nz/'], ['Get Ready (Civil Defence)', 'Emergency alerts and advice', 'https://getready.govt.nz/'], ['NZ Police data', 'Crime and policing statistics', 'https://www.police.govt.nz/about-us/publications-statistics/data-and-statistics/policedatanz']],
+  CA: [['Environment Canada', 'Official forecast and warnings', 'https://weather.gc.ca/'], ['Alert Ready', 'Emergency alert system', 'https://www.alertready.ca/'], ['511 Ontario', 'Roads and cameras (Ontario)', 'https://511on.ca/'], ['DriveBC', 'Roads and cameras (British Columbia)', 'https://www.drivebc.ca/'], ['511 Alberta', 'Roads and cameras (Alberta)', 'https://511.alberta.ca/'], ['Québec 511', 'Roads and cameras (Québec)', 'https://www.quebec511.info/en/']],
+  SG: [['NEA weather', 'Official forecasts and rain areas', 'https://www.weather.gov.sg/'], ['OneMotoring traffic cameras', 'LTA expressway cameras', 'https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/traffic_information/traffic-cameras.html'], ['Haze / PSI', 'Air quality (NEA)', 'https://www.haze.gov.sg/'], ['SCDF', 'Fire and ambulance services', 'https://www.scdf.gov.sg/'], ['Singapore Police', 'Alerts and statistics', 'https://www.police.gov.sg/'], ['data.gov.sg', 'Open government data', 'https://data.gov.sg/']],
+  HK: [['Hong Kong Observatory', 'Forecasts, warnings, radar', 'https://www.hko.gov.hk/en/index.html'], ['Transport Department', 'Traffic information and cameras', 'https://www.td.gov.hk/en/home/index.html'], ['AQHI', 'Air quality health index', 'https://www.aqhi.gov.hk/en.html'], ['Hong Kong Airport flights', 'Arrivals, departures, delays', 'https://www.hongkongairport.com/en/flights/'], ['Hong Kong Police', 'Alerts and crime statistics', 'https://www.police.gov.hk/'], ['data.gov.hk', 'Open government data', 'https://data.gov.hk/en/']],
+  FI: [['Finnish Meteorological Institute', 'Forecasts and warnings', 'https://en.ilmatieteenlaitos.fi/warnings'], ['Fintraffic road conditions', 'Roads, weather cameras, incidents', 'https://liikennetilanne.fintraffic.fi/'], ['112 Finland', 'Emergency services and alerts', 'https://112.fi/en'], ['Finnish Police', 'News and statistics', 'https://poliisi.fi/en'], ['Digitraffic', 'Open road and rail data', 'https://www.digitraffic.fi/en/'], ['Helsinki Airport flights', 'Arrivals and departures', 'https://www.finavia.fi/en/helsinki-airport/flights']]
+};
 function links(g) {
-  const q = encodeURIComponent(`${g.city} ${g.st}`), st = encodeURIComponent(g.state);
-  const L = [
+  const q = encodeURIComponent(`${g.city} ${g.st || g.country}`), st = encodeURIComponent(g.state || g.country), cc = g.cc || 'US';
+  const wind = ['Windy radar & wind map', 'Global weather map at this spot', `https://www.windy.com/${g.lat.toFixed(3)}/${g.lon.toFixed(3)}?${g.lat.toFixed(3)},${g.lon.toFixed(3)},9`];
+  const common = [wind, ['School closings / local alerts', 'Search results', `https://www.google.com/search?q=${q}+emergency+alerts+school+closures`], ['Local government meetings', 'Agendas, permits, zoning', `https://www.google.com/search?q=${q}+council+meeting+agenda`], ['Flight delays', 'Airport status', `https://www.google.com/search?q=${q}+airport+flight+delays`]];
+  const us = [
     ['NWS point forecast', 'Official detailed forecast & hazards', `https://forecast.weather.gov/MapClick.php?lat=${g.lat}&lon=${g.lon}`],
     ['State 511 / DOT cameras', 'Road conditions, closures, cameras', `https://www.google.com/search?q=${st}+511+traffic+cameras`],
     ['Power outages', 'Utility outage map by area', `https://poweroutage.us/`],
@@ -276,12 +332,10 @@ function links(g) {
     ['AirNow', 'Official air-quality & wildfire smoke', `https://www.airnow.gov/?city=${encodeURIComponent(g.city)}&state=${g.st}`],
     ['NOAA river & flood gauges', 'Flood stage observations', `https://water.noaa.gov/`],
     ['Crime map', 'Local incidents near the zip', `https://www.google.com/search?q=${q}+crime+map`],
-    ['City / county alerts', 'Emergency notification sign-up', `https://www.google.com/search?q=${q}+emergency+alerts+sign+up`],
-    ['School closings', 'District closures & delays', `https://www.google.com/search?q=${q}+school+closings`],
     ['Gas prices', 'Cheapest stations nearby', `https://www.gasbuddy.com/home?search=${g.zip}`],
-    ['Local government meetings', 'Agendas, permits, zoning', `https://www.google.com/search?q=${q}+city+council+agenda`],
     ['FEMA declarations', 'Federal disasters by state', `https://www.fema.gov/disaster/declarations`]
   ];
+  const L = (cc === 'US' ? us : COUNTRY_LINKS[cc] || []).concat(common);
   return L.map(l => `<a target="_blank" rel="noopener" href="${l[2]}">${l[0]}<small>${l[1]}</small></a>`).join('');
 }
 
@@ -289,11 +343,16 @@ function links(g) {
 async function loadWeather() {
   const { lat, lon } = S;
   const om = j(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,uv_index,visibility&hourly=temperature_2m,precipitation_probability&daily=sunrise,sunset,uv_index_max,weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm&forecast_days=7&timezone=auto`);
-  const nws = j(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`);
+  const alerts = S.cc === 'US' ? j(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`)
+    : S.cc === 'HK' ? j('https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=warnsum&lang=en')
+    : Promise.resolve(null);
+  const nws = alerts;
   const [o, n] = await Promise.allSettled([om, nws]);
 
   if (o.status === 'fulfilled') {
     const c = o.value.current, d = o.value.daily, dirs = ['N','NE','E','SE','S','SW','W','NW'];
+    S.tz = o.value.timezone; S.utcOff = o.value.utc_offset_seconds;
+    S.sun = { rise: d.sunrise[0], set: d.sunset[0], nrise: d.sunrise[1] }; tickClock();
     $('#now').innerHTML = `<div class="row"><div class="big">${Math.round(c.temperature_2m)}°C</div><div><b>${WMO[c.weather_code] || ''}</b><br><span class="mute">Feels like ${Math.round(c.apparent_temperature)}°C</span></div></div>
       <div class="kv"><div><small>Wind</small><b>${Math.round(c.wind_speed_10m)} km/h ${dirs[Math.round(c.wind_direction_10m / 45) % 8]}</b></div><div><small>Gusts</small><b>${Math.round(c.wind_gusts_10m)} km/h</b></div><div><small>Humidity</small><b>${c.relative_humidity_2m}%</b></div><div><small>Pressure</small><b>${Math.round(c.pressure_msl)} hPa</b></div><div><small>UV now / max</small><b>${c.uv_index ?? '–'} / ${d.uv_index_max?.[0] ?? '–'}</b></div><div><small>Visibility</small><b>${c.visibility != null ? (c.visibility / 1000).toFixed(1) + ' km' : '–'}</b></div><div><small>Sunrise</small><b>${new Date(d.sunrise[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b></div><div><small>Sunset</small><b>${new Date(d.sunset[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b></div></div>`;
     const h = o.value.hourly, now = new Date(c.time).getTime();
@@ -305,10 +364,19 @@ async function loadWeather() {
   } else { $('#now').innerHTML = '<span class="err">Current conditions unavailable (' + esc(o.reason.message) + ')</span>'; $('#hourly').textContent = ''; }
 
   if (o.status !== 'fulfilled') $('#days').innerHTML = '<span class="err">Forecast unavailable (' + esc(o.reason.message) + ')</span>';
-  if (n.status === 'fulfilled') {
+  const cc = S.cc, srcName = { US: 'NWS', HK: 'Hong Kong Observatory' }[cc];
+  $('#alertSrc').textContent = srcName || 'official sources';
+  if (n.status !== 'fulfilled') $('#alerts').innerHTML = '<span class="err">Alerts unavailable (' + esc(n.reason.message) + ')</span>';
+  else if (cc === 'US') {
     const al = n.value.features;
     $('#alerts').innerHTML = al.length ? al.map(a => { const p = a.properties; return `<details class="alert ${/Severe|Extreme/.test(p.severity) ? 'sev' : ''}"><summary>${esc(p.event)} — ${esc(p.headline || '')}</summary><p>${esc(p.description)}\n\n${esc(p.instruction || '')}</p></details>`; }).join('') : '<span class="ok">No active weather alerts for this location.</span>';
-  } else { $('#alerts').innerHTML = '<span class="err">Alerts unavailable (' + esc(n.reason.message) + ')</span>'; }
+  } else if (cc === 'HK') {
+    const w = Object.values(n.value || {}).filter(x => x && x.actionCode !== 'CANCEL');
+    $('#alerts').innerHTML = w.length ? w.map(x => `<div class="alert sev"><b>${esc(x.name || x.code)}</b><p>${esc(x.type || '')} ${x.issueTime ? '· issued ' + esc(x.issueTime.replace('T', ' ').slice(0, 16)) : ''}</p></div>`).join('') : '<span class="ok">No Hong Kong Observatory warnings in force.</span>';
+  } else {
+    const L = (COUNTRY_LINKS[cc] || []).slice(0, 2);
+    $('#alerts').innerHTML = `<div class="mute">A live public alert feed for ${esc(S.country)} isn’t wired in yet. Check the official source:</div><div class="links" style="margin-top:8px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${L.map(l => `<a target="_blank" rel="noopener" href="${l[2]}">${l[0]}<small>${l[1]}</small></a>`).join('')}</div>`;
+  }
 
   const [lat2, lon2] = [lat, lon];
   j(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat2}&longitude=${lon2}&current=us_aqi,pm2_5,pm10,ozone`).then(a => {
@@ -316,6 +384,35 @@ async function loadWeather() {
     $('#air').innerHTML = `<div class="row"><div class="big">${v}</div><span class="aqi" style="background:${B[2]}">${B[1]}</span></div><div class="kv"><div><small>PM2.5</small><b>${c.pm2_5} µg/m³</b></div><div><small>PM10</small><b>${c.pm10} µg/m³</b></div><div><small>Ozone</small><b>${c.ozone} µg/m³</b></div></div><div class="mute" style="margin-top:6px;font-size:12px">US AQI, modelled (Open-Meteo / CAMS)</div>`;
   }).catch(e => $('#air').innerHTML = '<span class="err">Unavailable (' + esc(e.message) + ')</span>');
   stamp();
+}
+
+/* ---------- local time + daylight ---------- */
+const dur = m => { m = Math.max(0, Math.round(m)); return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
+const minsOf = t => { const m = String(t || '').match(/T(\d\d):(\d\d)/); return m ? +m[1] * 60 + +m[2] : null; };
+function tickClock() {
+  const el = $('#clock'); if (!el || !S.tz) return;
+  const now = new Date(), tz = S.tz;
+  el.textContent = now.toLocaleTimeString('en-GB', { timeZone: tz, hour12: false });
+  $('#cdate').textContent = now.toLocaleDateString('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const off = S.utcOff ?? 0, sign = off < 0 ? '-' : '+', ah = Math.floor(Math.abs(off) / 3600), am = Math.round(Math.abs(off) % 3600 / 60);
+  const mine = -now.getTimezoneOffset() * 60, diff = (off - mine) / 3600;
+  $('#ctz').textContent = `${tz} · UTC${sign}${String(ah).padStart(2, '0')}:${String(am).padStart(2, '0')}` + (diff ? ` · ${diff > 0 ? '+' : '−'}${Math.abs(diff)} h vs your time` : ' · same as your time');
+  paintDay(now);
+}
+function paintDay(now) {
+  if (!S.sun) return;
+  const rise = minsOf(S.sun.rise), set = minsOf(S.sun.set), nrise = minsOf(S.sun.nrise);
+  const info = $('#dayinfo'), wrap = $('#daybarwrap'), t = $('#daytimes');
+  if (rise == null || set == null) { info.textContent = 'No sunrise/sunset today (polar day or night).'; wrap.hidden = true; t.innerHTML = ''; return; }
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: S.tz, hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false }).formatToParts(now).reduce((o, x) => (o[x.type] = +x.value, o), {});
+  const cur = (p.hour % 24) * 60 + p.minute + p.second / 60, len = set - rise;
+  let txt, pct;
+  if (cur < rise) { pct = 0; txt = `🌙 Before sunrise · sunrise in <b>${dur(rise - cur)}</b>`; }
+  else if (cur < set) { pct = (cur - rise) / len * 100; txt = `☀️ Daylight · <b>${dur(set - cur)}</b> of daylight left (sunset in ${dur(set - cur)})`; }
+  else { pct = 100; txt = `🌙 After sunset · sunrise in <b>${dur(1440 - cur + (nrise ?? rise))}</b>`; }
+  info.innerHTML = txt; wrap.hidden = false; $('#daybar').style.left = pct + '%'; $('#daybar').textContent = cur >= rise && cur < set ? '☀' : '☾';
+  const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  t.innerHTML = `<span>Sunrise <b>${hm(rise)}</b></span><span>Sunset <b>${hm(set)}</b></span><span>Day length <b>${dur(len)}</b></span>`;
 }
 
 function wxIcon(code, wind) {
@@ -340,15 +437,15 @@ function hourlySvg(t, temp, pop) {
 
 /* ---------- news ---------- */
 async function fetchNews(extra) {
-  const g = S, q = `"${g.city}" ${g.st}${extra ? ` (${extra})` : ''} when:2d`;
-  const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
+  const g = S, ed = (CC[g.cc] || CC.US).gn, q = `"${g.city}" ${g.st || (g.cc === 'US' ? '' : g.country)}${extra ? ` (${extra})` : ''} when:2d`;
+  const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${ed[0]}&gl=${ed[1]}&ceid=${ed[2]}`;
   let items;
   try {
     const d = await j('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(rss));
     items = d.items.map(i => ({ t: i.title, u: i.link, s: i.author || i.title.split(' - ').pop(), d: i.pubDate.replace(' ', 'T') + 'Z' }));
     if (!items.length) throw new Error('empty');
   } catch (e) {
-    const d = await j(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${g.city}" ${extra ? '(' + extra + ')' : ''} sourcecountry:US`)}&mode=artlist&format=json&maxrecords=25&timespan=2d&sort=datedesc`);
+    const d = await j(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${g.city}" ${extra ? '(' + extra + ')' : ''} sourcecountry:${(CC[g.cc] || CC.US).fips}`)}&mode=artlist&format=json&maxrecords=25&timespan=2d&sort=datedesc`);
     items = (d.articles || []).map(a => ({ t: a.title, u: a.url, s: a.domain, d: a.seendate.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z') }));
   }
   return items.sort((a, b) => new Date(b.d) - new Date(a.d));
@@ -359,18 +456,28 @@ async function loadNews() {
     const items = await fetchNews(S.newsQ);
     $('#news').innerHTML = items.slice(0, 30).map(newsLi).join('') || '<li class="mute">No recent stories found.</li>';
     $('#newsNote').textContent = 'auto-refreshes every 5 min'; stamp();
-  } catch (e) { $('#news').innerHTML = `<li class="err">News unavailable (${esc(e.message)}). <a target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(S.city + ' ' + S.st)}">Open Google News ↗</a></li>`; }
+  } catch (e) { $('#news').innerHTML = `<li class="err">News unavailable (${esc(e.message)}). <a target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(S.city + ' ' + (S.st || S.country))}">Open Google News ↗</a></li>`; }
 }
 async function loadCrime() {
   try {
-    const items = await fetchNews('police OR crime OR arrest OR shooting OR robbery');
+    const items = await fetchNews(S.cc === 'FI' ? 'poliisi OR rikos OR onnettomuus OR tulipalo' : 'police OR crime OR arrest OR shooting OR robbery');
     $('#crime').innerHTML = items.slice(0, 8).map(newsLi).join('') || '<li class="mute">No recent crime headlines found.</li>';
     $('#crimeNote').textContent = 'local headlines, last 2 days';
   } catch (e) { $('#crime').innerHTML = `<li class="err">Headlines unavailable (${esc(e.message)})</li>`; }
 }
 function crimeLinks(g) {
-  const q = encodeURIComponent(`${g.city} ${g.st} ${g.zip}`);
-  return [['FBI Crime Data Explorer', 'Official city/agency stats', 'https://cde.ucr.cjis.gov/'], ['Crime rate for this zip', 'Search results', `https://www.google.com/search?q=${g.zip}+crime+rate`], ['Crime map', 'Recent incidents nearby', `https://www.google.com/search?q=${q}+crime+map`], ['SpotCrime', 'Incident map', 'https://spotcrime.com/'], ['CrimeMapping', 'Police-reported incidents', 'https://www.crimemapping.com/'], ['Sex offender registry', 'NSOPW national search', 'https://www.nsopw.gov/']].map(l => `<a target="_blank" rel="noopener" href="${l[2]}">${l[0]}<small>${l[1]}</small></a>`).join('');
+  const q = encodeURIComponent(`${g.city} ${g.st || g.country} ${g.zip || ''}`.trim()), cc = g.cc || 'US';
+  const search = [['Crime statistics for this area', 'Search results', `https://www.google.com/search?q=${q}+crime+statistics`], ['Crime map', 'Recent incidents nearby', `https://www.google.com/search?q=${q}+crime+map`]];
+  const off = {
+    US: [['FBI Crime Data Explorer', 'Official city/agency stats', 'https://cde.ucr.cjis.gov/'], ['SpotCrime', 'Incident map', 'https://spotcrime.com/'], ['CrimeMapping', 'Police-reported incidents', 'https://www.crimemapping.com/'], ['Sex offender registry', 'NSOPW national search', 'https://www.nsopw.gov/']],
+    AU: [['ABS crime & justice', 'National statistics', 'https://www.abs.gov.au/statistics/people/crime-and-justice'], ['Crime Stoppers Australia', 'Report or search alerts', 'https://crimestoppers.com.au/']],
+    NZ: [['NZ Police data', 'Policedata.nz crime statistics', 'https://www.police.govt.nz/about-us/publications-statistics/data-and-statistics/policedatanz'], ['Crimestoppers NZ', 'Report or search alerts', 'https://www.crimestoppers-nz.org/']],
+    CA: [['Statistics Canada', 'Crime and justice statistics', 'https://www150.statcan.gc.ca/n1/en/subjects/crime_and_justice'], ['Crime Stoppers', 'Report or search alerts', 'https://www.canadiancrimestoppers.org/']],
+    SG: [['Singapore Police Force', 'News, alerts and crime statistics', 'https://www.police.gov.sg/'], ['Police scam alerts', 'Current scam advisories', 'https://www.scamalert.sg/']],
+    HK: [['Hong Kong Police', 'Statistics and alerts', 'https://www.police.gov.hk/'], ['Hong Kong Police news', 'Latest announcements', 'https://www.police.gov.hk/ppp_en/']],
+    FI: [['Finnish Police', 'News and crime information', 'https://poliisi.fi/en'], ['Statistics Finland', 'Crime and justice', 'https://stat.fi/en/']]
+  };
+  return (off[cc] || []).concat(search).map(l => `<a target="_blank" rel="noopener" href="${l[2]}">${l[0]}<small>${l[1]}</small></a>`).join('');
 }
 
 /* ---------- earthquakes ---------- */
@@ -384,6 +491,11 @@ async function loadQuakes() {
 
 /* ---------- census ---------- */
 async function loadDemo() {
+  if (S.cc && S.cc !== 'US') {
+    const C = CC[S.cc], row = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
+    $('#demo').innerHTML = `<table>${row('Country', flag(S.cc) + ' ' + esc(C.n))}${row('Capital', esc(C.cap))}${row('Population', esc(C.pop))}${row('Currency', esc(C.cur))}${row('Languages', esc(C.lang))}${row('Emergency number', esc(C.emerg))}${row('Calling code', esc(C.call))}${row('Drives on the', esc(C.drive))}${row('Power plug', esc(C.plug))}</table><div class="mute" style="margin-top:6px;font-size:12px">Quick reference, approximate. Verify critical details with official sources.</div>`;
+    return;
+  }
   if (!S.zip) { $('#demo').innerHTML = '<span class="mute">No zip code found for this address.</span>'; return; }
   const v = 'B01003_001E,B01002_001E,B19013_001E,B25077_001E,B25064_001E,B25003_002E,B25003_001E,B17001_002E,B17001_001E,B08303_001E';
   try {
@@ -396,27 +508,40 @@ async function loadDemo() {
 
 /* ---------- traffic cameras ---------- */
 const km = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 6371 * 2 * Math.asin(Math.sqrt(h)); };
+const CAMLINK = { US: ['State 511 / DOT camera map', 'https://www.google.com/search?q=511+traffic+cameras'], AU: ['Live Traffic NSW', 'https://www.livetraffic.com/'], NZ: ['NZTA Journeys', 'https://www.journeys.nzta.govt.nz/'], CA: ['511 / DriveBC camera maps', 'https://www.drivebc.ca/'], SG: ['OneMotoring traffic cameras', 'https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/traffic_information/traffic-cameras.html'], HK: ['Transport Department cameras', 'https://www.td.gov.hk/en/home/index.html'], FI: ['Fintraffic road conditions', 'https://liikennetilanne.fintraffic.fi/'] };
+const bundled = (file, mk) => j(file).then(a => a.map(([id, n, la, lo]) => ({ n, lat: la, lon: lo, ...mk(id) })));
 async function loadCams() {
-  const { lat, lon, st } = S, srcs = [], notes = [];
-  // NYC DOT: bundled list (their API sends no CORS header); images load live from NYC DOT
-  if (km(lat, lon, 40.73, -73.98) < 120) srcs.push(j('cameras-nyc.json').then(a => a.map(([id, n, la, lo]) => ({ n, lat: la, lon: lo, img: `https://webcams.nyctmc.org/api/cameras/${id}/image`, src: 'NYC DOT', link: 'https://webcams.nyctmc.org/' }))));
-  // Caltrans: all 12 districts, keyless
-  if (st === 'CA') srcs.push(Promise.allSettled([...Array(12)].map((_, i) => { const d = String(i + 1).padStart(2, '0'); return j(`https://cwwp2.dot.ca.gov/data/d${i + 1}/cctv/cctvStatusD${d}.json`); })).then(rs => rs.flatMap(r => r.status === 'fulfilled' ? r.value.data : []).map(x => x.cctv).filter(c => c && String(c.inService) === 'true' && /^https?:/.test(c.imageData?.static?.currentImageURL || '')).map(c => ({ n: `${c.location.locationName}${c.location.nearbyPlace ? ' (' + c.location.nearbyPlace + ')' : ''}`, lat: +c.location.latitude, lon: +c.location.longitude, img: c.imageData.static.currentImageURL, src: 'Caltrans', link: 'https://cwwp2.dot.ca.gov/vm/iframemap.htm' }))));
-  // Windy Webcams: nationwide, needs a free key
+  const { lat, lon, st } = S, cc = S.cc || 'US', srcs = [], notes = [];
+  if (cc === 'US') {
+    // NYC DOT: bundled list (their API sends no CORS header); images load live from NYC DOT
+    if (km(lat, lon, 40.73, -73.98) < 120) srcs.push(bundled('cameras-nyc.json', id => ({ img: `https://webcams.nyctmc.org/api/cameras/${id}/image`, src: 'NYC DOT', link: 'https://webcams.nyctmc.org/' })));
+    // Caltrans: all 12 districts, keyless
+    if (st === 'CA') srcs.push(Promise.allSettled([...Array(12)].map((_, i) => { const d = String(i + 1).padStart(2, '0'); return j(`https://cwwp2.dot.ca.gov/data/d${i + 1}/cctv/cctvStatusD${d}.json`); })).then(rs => rs.flatMap(r => r.status === 'fulfilled' ? r.value.data : []).map(x => x.cctv).filter(c => c && String(c.inService) === 'true' && /^https?:/.test(c.imageData?.static?.currentImageURL || '')).map(c => ({ n: `${c.location.locationName}${c.location.nearbyPlace ? ' (' + c.location.nearbyPlace + ')' : ''}`, lat: +c.location.latitude, lon: +c.location.longitude, img: c.imageData.static.currentImageURL, src: 'Caltrans', link: 'https://cwwp2.dot.ca.gov/vm/iframemap.htm' }))));
+  }
+  if (cc === 'SG') srcs.push(j('https://api.data.gov.sg/v1/transport/traffic-images').then(d => (d.items?.[0]?.cameras || []).map(c => ({ n: `Expressway camera ${c.camera_id}`, lat: c.location.latitude, lon: c.location.longitude, img: c.image, src: 'LTA / data.gov.sg', link: 'https://data.gov.sg/datasets/354/view', nobust: true }))));
+  if (cc === 'HK') srcs.push(bundled('cameras-hk.json', id => ({ img: `https://tdcctv.data.one.gov.hk/${id}.JPG`, src: 'HK Transport Dept', link: 'https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images' })));
+  if (cc === 'NZ') srcs.push(bundled('cameras-nz.json', id => ({ img: `https://trafficnz.info/camera/${id}.jpg`, src: 'NZTA', link: 'https://www.journeys.nzta.govt.nz/traffic/' })));
+  if (cc === 'CA') srcs.push(bundled('cameras-bc.json', id => ({ img: `https://www.drivebc.ca/images/${id}.jpg`, src: 'DriveBC', link: 'https://www.drivebc.ca/' })));
+  if (cc === 'FI') srcs.push(j('https://tie.digitraffic.fi/api/weathercam/v1/stations').then(d => d.features.filter(f => f.properties.collectionStatus === 'GATHERING' && (f.properties.presets || []).some(x => x.inCollection !== false)).map(f => { const pr = f.properties.presets.find(x => x.inCollection !== false); return { n: f.properties.name.replace(/_/g, ' '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], img: `https://weathercam.digitraffic.fi/${pr.id}.jpg`, src: 'Digitraffic', link: 'https://liikennetilanne.fintraffic.fi/', slow: true }; })));
+  // Queensland (public demo key published in the QLDTraffic API docs); NSW / VIC feeds need their own free keys
+  if (cc === 'AU' && lat < -9 && lat > -29.3 && lon > 138 && lon < 154.5) srcs.push(j('https://api.qldtraffic.qld.gov.au/v1/webcams?apikey=3e83add325cbb69ac4d8e5bf433d770b').then(d => d.features.filter(f => f.properties.image_url).map(f => ({ n: f.properties.description, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], img: f.properties.image_url, src: 'QLDTraffic', link: 'https://qldtraffic.qld.gov.au/' }))));
+  // Windy Webcams: worldwide, needs a free key
   let key = ''; try { key = localStorage.getItem('windyKey') || ''; } catch {}
-  if (key) srcs.push(j(`https://api.windy.com/webcams/api/v3/webcams?nearby=${lat},${lon},50&limit=20&include=location,images`, { headers: { 'x-windy-api-key': key } }).then(d => (d.webcams || []).map(w => ({ n: w.title, lat: w.location?.latitude, lon: w.location?.longitude, img: w.images?.current?.preview || w.images?.current?.thumbnail, src: 'Windy', link: 'https://www.windy.com/webcams/' + w.webcamId })).filter(c => c.img)));
+  if (key) srcs.push(j(`https://api.windy.com/webcams/api/v3/webcams?nearby=${lat},${lon},50&limit=20&include=location,images`, { headers: { 'x-windy-api-key': key } }).then(d => (d.webcams || []).map(w => ({ n: w.title, lat: w.location?.latitude, lon: w.location?.longitude, img: w.images?.current?.preview || w.images?.current?.thumbnail, src: 'Windy', link: 'https://www.windy.com/webcams/' + w.webcamId, nobust: true })).filter(c => c.img)));
   const rs = await Promise.allSettled(srcs);
   rs.forEach(r => r.status === 'rejected' && notes.push(r.reason.message));
-  const cams = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []).map(c => ({ ...c, d: km(lat, lon, c.lat, c.lon) })).filter(c => isFinite(c.d) && c.d < 120).sort((a, b) => a.d - b.d).slice(0, 10);
-  const q = encodeURIComponent(`${S.city} ${S.st}`);
-  const fallback = `<div class="mute" style="grid-column:1/-1">No camera feed wired up for this area yet${notes.length ? ' (' + esc(notes.join('; ')) + ')' : ''}. Try: <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(S.state)}+511+traffic+cameras">${esc(S.state)} 511 / DOT camera map ↗</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam+live&sp=EgJAAQ%253D%253D">YouTube live traffic cams ↗</a> · <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}+traffic+cameras">search ↗</a>. Or add a free Windy key below for nationwide coverage.</div>`;
-  $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" data-k="${k}" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" data-src="${esc(c.img)}" ${c.src === 'Windy' ? 'data-nobust' : ''} src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} km · ${c.src}</small></div></a>`).join('') : fallback;
+  const cams = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []).map(c => ({ ...c, d: km(lat, lon, c.lat, c.lon) })).filter(c => isFinite(c.d) && c.d < 120).sort((a, b) => a.d - b.d).slice(0, 6);
+  const q = encodeURIComponent(`${S.city} ${S.st || S.country}`), cl = CAMLINK[cc] || CAMLINK.US;
+  const fallback = `<div class="mute" style="grid-column:1/-1">No camera feed wired up within 120 km of this location${notes.length ? ' (' + esc(notes.join('; ')) + ')' : ''}. Try: <a target="_blank" rel="noopener" href="${cl[1]}">${cl[0]} ↗</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam+live&sp=EgJAAQ%253D%253D">YouTube live traffic cams ↗</a> · <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}+traffic+cameras">search ↗</a>. Or add a free Windy key below for worldwide coverage.</div>`;
+  $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" data-k="${k}" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" data-src="${esc(c.img)}" ${c.nobust ? 'data-nobust' : ''} ${c.slow ? 'data-slow' : ''} src="${esc(c.img)}${c.nobust ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} km · ${c.src}</small></div></a>`).join('') : fallback;
   drawCamMap(cams);
-  $('#camNote').textContent = cams.length ? `10 nearest · closest is ${cams[0].d.toFixed(1)} km away · snapshots refresh every 10 s` : '';
+  $('#camNote').textContent = cams.length ? `${cams.length} nearest · closest is ${cams[0].d.toFixed(1)} km away · snapshots refresh every ${cc === 'SG' ? '30' : '10'} s` : '';
 }
 
 function refreshCamImages() {
+  const minute = Math.floor(Date.now() / 1e4) % 6 === 0;
   document.querySelectorAll('#cams img[data-src]:not([data-nobust])').forEach(img => {
+    if (img.hasAttribute('data-slow') && !minute) return;
     const u = img.dataset.src + (img.dataset.src.includes('?') ? '&' : '?') + 't=' + Date.now(), n = new Image();
     n.onload = () => { img.src = u; };   // swap only once loaded, so no flicker or blanks
     n.src = u;
