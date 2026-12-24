@@ -10,7 +10,11 @@
 <meta name="robots" content="index,follow,max-image-preview:large">
 <meta name="theme-color" content="#0e1116">
 <link rel="canonical" href="https://waiyipng.github.io/zip-pulse/">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1116'/%3E%3Cpath d='M3 17h6l3-8 5 15 3-9h9' fill='none' stroke='%234da3ff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ZIP Pulse">
 <meta property="og:title" content="ZIP Pulse – live weather, traffic cameras &amp; news for any address">
@@ -514,10 +518,26 @@ async function loadQuakes() {
 }
 
 /* ---------- census ---------- */
+
+const PLUG_SVG = {
+  A: '<rect x="14" y="14" width="4" height="14" rx="1"/><rect x="30" y="14" width="4" height="14" rx="1"/>',
+  B: '<rect x="14" y="10" width="4" height="14" rx="1"/><rect x="30" y="10" width="4" height="14" rx="1"/><circle cx="24" cy="34" r="3.5"/>',
+  C: '<circle cx="15" cy="22" r="3.2"/><circle cx="33" cy="22" r="3.2"/>',
+  F: '<circle cx="15" cy="22" r="3.2"/><circle cx="33" cy="22" r="3.2"/><rect x="22" y="8" width="4" height="3" rx="1"/><rect x="22" y="33" width="4" height="3" rx="1"/>',
+  G: '<rect x="20.5" y="9" width="7" height="6" rx="1"/><rect x="8" y="26" width="7" height="6" rx="1"/><rect x="33" y="26" width="7" height="6" rx="1"/>',
+  I: '<rect x="0" y="0" width="4" height="14" rx="1" transform="translate(14.5 12) rotate(30 2 7)"/><rect x="0" y="0" width="4" height="14" rx="1" transform="translate(29.5 12) rotate(-30 2 7)"/><rect x="22" y="26" width="4" height="12" rx="1"/>'
+};
+const plugSvg = x => PLUG_SVG[x] ? `<svg viewBox="0 0 48 44" width="34" height="31" style="vertical-align:middle;margin-right:4px" fill="#e6eaf0" role="img" aria-label="Type ${x} plug pin layout"><rect x="2" y="2" width="44" height="40" rx="9" fill="#262d38"/>${PLUG_SVG[x]}</svg>` : '';
+// "Type I · 230 V" -> each type letter links to the IEC World Plugs page with photos and pin diagrams
+function plugHtml(t) {
+  const m = String(t).match(/^Type ([A-Z](?:\/[A-Z])*)(.*)$/); if (!m) return esc(t);
+  const ls = m[1].split('/').map(x => `<span style="white-space:nowrap">${plugSvg(x)}<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/AC_power_plugs_and_sockets#Plug_types" title="Photos and details of plug type ${x} (Wikipedia)">Type ${x} ↗</a></span>`).join(' ');
+  return ls + esc(m[2]);
+}
 async function loadDemo() {
   if (S.cc && S.cc !== 'US') {
     const C = CC[S.cc], row = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
-    $('#demo').innerHTML = `<table>${row('Country', flag(S.cc) + ' ' + esc(C.n))}${row('Capital', esc(C.cap))}${row('Population', esc(C.pop))}${row('Currency', esc(C.cur))}${row('Languages', esc(C.lang))}${row('Emergency number', esc(C.emerg))}${row('Calling code', esc(C.call))}${row('Drives on the', esc(C.drive))}${row('Power plug', esc(C.plug))}</table><div class="mute" style="margin-top:6px;font-size:12px">Quick reference, approximate. Verify critical details with official sources.</div>`;
+    $('#demo').innerHTML = `<table>${row('Country', flag(S.cc) + ' ' + esc(C.n))}${row('Capital', esc(C.cap))}${row('Population', esc(C.pop))}${row('Currency', esc(C.cur))}${row('Languages', esc(C.lang))}${row('Emergency number', esc(C.emerg))}${row('Calling code', esc(C.call))}${row('Drives on the', esc(C.drive))}${row('Power plug', plugHtml(C.plug))}</table><div class="mute" style="margin-top:6px;font-size:12px">Quick reference, approximate. Verify critical details with official sources.</div>`;
     return;
   }
   if (!S.zip) { $('#demo').innerHTML = '<span class="mute">No zip code found for this address.</span>'; return; }
