@@ -284,7 +284,7 @@ function render() {
   </div></section>
 
   <section class="card s4"><h2>Current weather &amp; forecast</h2><div id="now" class="mute">Loading…</div></section>
-  <section class="card s8"><h2>Next 24 hours <span class="mute" id="hourlyNote"></span></h2><div id="hourly" class="mute">Loading…</div><h2 style="margin-top:14px">7-day forecast <span class="mute">Open-Meteo · click a day for details</span></h2><div id="days" class="days"><span class="mute">Loading…</span></div></section>
+  <section class="card s8"><h2><span id="hourlyTitle">Next 24 hours</span> <span class="mute" id="hourlyNote"></span> <button type="button" class="ghost" id="backNow" hidden style="font-size:12px;padding:2px 8px">← Back to next 24 hours</button></h2><div id="hourly" class="mute">Loading…</div><h2 style="margin-top:14px">7-day forecast <span class="mute">Open-Meteo · click a day for details</span></h2><div id="days" class="days"><span class="mute">Loading…</span></div></section>
 
   <section class="card s12"><h2>Traffic cameras near this location <span class="mute" id="camNote"></span></h2>
     <div class="camwrap"><div id="camMap"></div><div id="cams"><span class="mute">Searching…</span></div></div>
@@ -318,6 +318,7 @@ function render() {
   $('#newsTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#newsTabs button').forEach(x => x.classList.toggle('on', x === b)); S.newsQ = b.dataset.q; loadNews(); });
   $('#cams').addEventListener('mouseover', e => { const c = e.target.closest('.cam'); if (c) hiPin(+c.dataset.k, true); });
   $('#cams').addEventListener('mouseout', e => { const c = e.target.closest('.cam'); if (c) hiPin(+c.dataset.k, false); });
+  $('#backNow').addEventListener('click', () => { const b = document.querySelector('#days .day[aria-pressed="true"]'); if (b) showDay(+b.dataset.i); });
   $('#days').addEventListener('click', e => { const b = e.target.closest('button.day'); if (b && S.wx) showDay(+b.dataset.i); });
   document.querySelectorAll('#keyRows [data-key]').forEach(i => { try { i.value = localStorage.getItem(i.dataset.key) || ''; } catch {} });
   $('#keyRows').addEventListener('click', e => { const b = e.target.closest('[data-save]'); if (!b) return; try { localStorage.setItem(b.dataset.save, $('#keyRows [data-key="' + b.dataset.save + '"]').value.trim()); } catch {} loadCams(); });
@@ -390,9 +391,10 @@ async function loadWeather() {
     const idx24 = [...Array(Math.min(24, h.time.length - i0))].map((_, k) => i0 + k);
     $('#hourly').innerHTML = hourlySvg(pts(idx24, 24));
     attachHover($('#hourly'), pts(idx24, 24));
+    S.wx.nowHtml = $('#hourly').innerHTML; S.wx.nowPts = pts(idx24, 24); $('#hourlyTitle').textContent = 'Next 24 hours';
     $('#hourlyNote').textContent = 'orange line = temperature (°C) · blue bars = chance of rain (%)';
     $('#days').innerHTML = d.time.map((t, i) => { const ic = wxIcon(d.weather_code[i], d.wind_speed_10m_max[i]), pr = d.precipitation_probability_max[i], mm = d.precipitation_sum[i];
-      return `<button type="button" class="day" data-i="${i}" aria-pressed="false" title="Click for the hour-by-hour detail of this day"><b>${i ? new Date(t + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric' }) : 'Today'}</b><div class="ico" title="${ic[1]}">${ic[0]}</div><div class="t">${Math.round(d.temperature_2m_max[i])}° <span class="mute">/ ${Math.round(d.temperature_2m_min[i])}°C</span></div><div class="mute">${ic[1]}</div><div class="rain">💧 ${pr ?? '–'}% · ${(mm ?? 0).toFixed(1)} mm</div><small class="mute">wind up to ${Math.round(d.wind_speed_10m_max[i])} km/h</small></button>`; }).join('') + '<div id="dayDetail" hidden></div>';
+      return `<button type="button" class="day" data-i="${i}" aria-pressed="false" title="Click for the hour-by-hour detail of this day"><b>${i ? new Date(t + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric' }) : 'Today'}</b><div class="ico" title="${ic[1]}">${ic[0]}</div><div class="t">${Math.round(d.temperature_2m_max[i])}° <span class="mute">/ ${Math.round(d.temperature_2m_min[i])}°C</span></div><div class="mute">${ic[1]}</div><div class="rain">💧 ${pr ?? '–'}% · ${(mm ?? 0).toFixed(1)} mm</div><small class="mute">wind up to ${Math.round(d.wind_speed_10m_max[i])} km/h</small></button>`; }).join('');
   } else { $('#now').innerHTML = '<span class="err">Current conditions unavailable (' + esc(o.reason.message) + ')</span>'; $('#hourly').textContent = ''; }
 
   if (o.status !== 'fulfilled') $('#days').innerHTML = '<span class="err">Forecast unavailable (' + esc(o.reason.message) + ')</span>';
@@ -484,16 +486,18 @@ function attachHover(box, P) {
   svg.addEventListener('pointerleave', () => { tip.hidden = true; g.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); });
 }
 function showDay(i) {
-  const box = $('#dayDetail'), { h, d, pts } = S.wx, btns = document.querySelectorAll('#days .day');
+  const box = $('#hourly'), { h, d, pts } = S.wx, btns = document.querySelectorAll('#days .day');
   const was = btns[i].getAttribute('aria-pressed') === 'true';
   btns.forEach((b, k) => { b.setAttribute('aria-pressed', String(k === i && !was)); b.classList.toggle('sel', k === i && !was); });
-  if (was) { box.hidden = true; return; }
+  const back = $('#backNow');
+  if (was) { box.innerHTML = S.wx.nowHtml; attachHover(box, S.wx.nowPts); $('#hourlyTitle').textContent = 'Next 24 hours'; $('#hourlyNote').textContent = 'orange line = temperature (°C) · blue bars = chance of rain (%)'; back.hidden = true; return; }
   const date = d.time[i], idx = h.time.map((t, k) => t.startsWith(date) ? k : -1).filter(k => k >= 0), P = pts(idx, 24), ic = wxIcon(d.weather_code[i], d.wind_speed_10m_max[i]);
   const rise = new Date(d.sunrise[i]), set = new Date(d.sunset[i]), tm = x => x.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), wet = P.filter(q => q.pop >= 50).length, peak = P.reduce((a, q) => q.pop > a.pop ? q : a, P[0]);
-  box.innerHTML = `<div class="dd"><div class="row" style="gap:12px"><div style="font-size:40px">${ic[0]}</div><div><b style="font-size:16px">${new Date(date + 'T12:00').toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</b><br><span class="mute">${ic[1]}</span></div></div>
+  box.innerHTML = `<div class="dd" style="border:0;padding:0;background:none"><div class="row" style="gap:12px"><div style="font-size:40px">${ic[0]}</div><div><b style="font-size:16px">${ic[1]}</b></div></div>
     <div class="kv" style="margin-top:8px"><div><small>High / Low</small><b>${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°C</b></div><div><small>Rain chance (max)</small><b>${d.precipitation_probability_max[i] ?? '–'}%</b></div><div><small>Rain total</small><b>${(d.precipitation_sum[i] ?? 0).toFixed(1)} mm</b></div><div><small>Max wind</small><b>${Math.round(d.wind_speed_10m_max[i])} km/h</b></div><div><small>UV index (max)</small><b>${d.uv_index_max?.[i] ?? '–'}</b></div><div><small>Sunrise / sunset</small><b>${tm(rise)} / ${tm(set)}</b></div><div><small>Daylight</small><b>${dur((set - rise) / 6e4)}</b></div><div><small>Wettest hour</small><b>${P.length ? new Date(peak.t).toLocaleTimeString([], { hour: 'numeric' }) + ' (' + peak.pop + '%)' : '–'}</b></div><div><small>Hours ≥50% rain</small><b>${wet}</b></div></div>
     <div style="margin-top:8px"><div class="mute" style="font-size:12px;margin-bottom:2px">Hour by hour</div><div id="dayChart">${P.length ? hourlySvg(P) : '<span class="mute">No hourly data.</span>'}</div></div></div>`;
-  box.hidden = false; if (P.length) attachHover($('#dayChart'), P);
+  $('#hourlyTitle').textContent = new Date(date + 'T12:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }); $('#hourlyNote').textContent = ''; back.hidden = false;
+  if (P.length) attachHover($('#dayChart'), P);
 }
 /* ---------- news ---------- */
 const fetchT = (u, ms = 12000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return fetch(u, { signal: c.signal }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r; }).finally(() => clearTimeout(t)); };
