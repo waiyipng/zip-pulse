@@ -491,12 +491,12 @@ function showDay(i) {
   btns.forEach((b, k) => { b.setAttribute('aria-pressed', String(k === i && !was)); b.classList.toggle('sel', k === i && !was); });
   const back = $('#backNow');
   if (was) { box.innerHTML = S.wx.nowHtml; attachHover(box, S.wx.nowPts); $('#hourlyTitle').textContent = 'Next 24 hours'; $('#hourlyNote').textContent = 'orange line = temperature (°C) · blue bars = chance of rain (%)'; back.hidden = true; return; }
-  const date = d.time[i], idx = h.time.map((t, k) => t.startsWith(date) ? k : -1).filter(k => k >= 0), P = pts(idx, 24), ic = wxIcon(d.weather_code[i], d.wind_speed_10m_max[i]);
+  const date = d.time[i], idx = h.time.map((t, k) => t.startsWith(date) ? k : -1).filter(k => k >= 0), P = i === 0 ? S.wx.nowPts : pts(idx, 24), ic = wxIcon(d.weather_code[i], d.wind_speed_10m_max[i]);
   const rise = new Date(d.sunrise[i]), set = new Date(d.sunset[i]), tm = x => x.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), wet = P.filter(q => q.pop >= 50).length, peak = P.reduce((a, q) => q.pop > a.pop ? q : a, P[0]);
   box.innerHTML = `<div class="dd" style="border:0;padding:0;background:none"><div class="row" style="gap:12px"><div style="font-size:40px">${ic[0]}</div><div><b style="font-size:16px">${ic[1]}</b></div></div>
     <div class="kv" style="margin-top:8px"><div><small>High / Low</small><b>${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°C</b></div><div><small>Rain chance (max)</small><b>${d.precipitation_probability_max[i] ?? '–'}%</b></div><div><small>Rain total</small><b>${(d.precipitation_sum[i] ?? 0).toFixed(1)} mm</b></div><div><small>Max wind</small><b>${Math.round(d.wind_speed_10m_max[i])} km/h</b></div><div><small>UV index (max)</small><b>${d.uv_index_max?.[i] ?? '–'}</b></div><div><small>Sunrise / sunset</small><b>${tm(rise)} / ${tm(set)}</b></div><div><small>Daylight</small><b>${dur((set - rise) / 6e4)}</b></div><div><small>Wettest hour</small><b>${P.length ? new Date(peak.t).toLocaleTimeString([], { hour: 'numeric' }) + ' (' + peak.pop + '%)' : '–'}</b></div><div><small>Hours ≥50% rain</small><b>${wet}</b></div></div>
     <div style="margin-top:8px"><div class="mute" style="font-size:12px;margin-bottom:2px">Hour by hour</div><div id="dayChart">${P.length ? hourlySvg(P) : '<span class="mute">No hourly data.</span>'}</div></div></div>`;
-  $('#hourlyTitle').textContent = new Date(date + 'T12:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }); $('#hourlyNote').textContent = ''; back.hidden = false;
+  $('#hourlyTitle').textContent = i === 0 ? 'Today · next 24 hours' : new Date(date + 'T12:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }); $('#hourlyNote').textContent = ''; back.hidden = false;
   if (P.length) attachHover($('#dayChart'), P);
 }
 /* ---------- news ---------- */
