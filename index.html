@@ -3,7 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ZIP Pulse – live public info for any US zip code</title>
+<title>ZIP Pulse – live weather, traffic cameras &amp; news for any address</title>
+<meta name="description" content="Live local dashboard for any address or postcode: local time, weather forecast, traffic cameras, news, alerts, air quality and live streams. Covers the US, Australia, New Zealand, Canada, Singapore, Hong Kong and Finland.">
+<meta name="keywords" content="live traffic cameras, local weather forecast, zip code lookup, postcode, local news, air quality, live stream, US, Australia, New Zealand, Canada, Singapore, Hong Kong, Finland">
+<meta name="author" content="ZIP Pulse">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#0e1116">
+<link rel="canonical" href="https://waiyipng.github.io/zip-pulse/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1116'/%3E%3Cpath d='M3 17h6l3-8 5 15 3-9h9' fill='none' stroke='%234da3ff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ZIP Pulse">
+<meta property="og:title" content="ZIP Pulse – live weather, traffic cameras &amp; news for any address">
+<meta property="og:description" content="Live local dashboard for any address or postcode: local time, weather forecast, traffic cameras, news, alerts, air quality and live streams. Covers the US, Australia, New Zealand, Canada, Singapore, Hong Kong and Finland.">
+<meta property="og:url" content="https://waiyipng.github.io/zip-pulse/">
+<meta property="og:image" content="https://waiyipng.github.io/zip-pulse/og-image.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ZIP Pulse: live local info for any address">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ZIP Pulse – live local info for any address">
+<meta name="twitter:description" content="Live local dashboard for any address or postcode: local time, weather forecast, traffic cameras, news, alerts, air quality and live streams. Covers the US, Australia, New Zealand, Canada, Singapore, Hong Kong and Finland.">
+<meta name="twitter:image" content="https://waiyipng.github.io/zip-pulse/og-image.png">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"ZIP Pulse","url":"https://waiyipng.github.io/zip-pulse/","description":"Live local dashboard for any address or postcode: local time, weather forecast, traffic cameras, news, alerts, air quality and live streams. Covers the US, Australia, New Zealand, Canada, Singapore, Hong Kong and Finland.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (web browser)","browserRequirements":"Requires JavaScript","inLanguage":"en","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Local time and daylight","7-day weather forecast","Nearest traffic cameras on a map","Local news","Weather alerts","Air quality","Live news streams"],"areaServed":["US","AU","NZ","CA","SG","HK","FI"]}</script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   :root{--bg:#0e1116;--card:#171c24;--line:#262d38;--txt:#e6eaf0;--mute:#8b96a6;--acc:#4da3ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
@@ -62,6 +82,7 @@
 </style>
 </head>
 <body>
+<noscript><h1>ZIP Pulse</h1><p>Live local dashboard for any address or postcode: local time, weather forecast, traffic cameras, news, alerts, air quality and live streams. Covers the US, Australia, New Zealand, Canada, Singapore, Hong Kong and Finland. Please enable JavaScript to use the app.</p></noscript>
 <header>
   <h1>ZIP <span>Pulse</span></h1>
   <form id="f"><span class="acw"><input id="zip" placeholder="Zip / postcode or full address" aria-label="Zip, postcode or full address" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="sug"><div id="sug" role="listbox" hidden></div></span><select id="cty" aria-label="Country" title="Country (helps with postcodes)"><option value="">All countries</option><option value="US">🇺🇸 United States</option><option value="AU">🇦🇺 Australia</option><option value="NZ">🇳🇿 New Zealand</option><option value="CA">🇨🇦 Canada</option><option value="SG">🇸🇬 Singapore</option><option value="HK">🇭🇰 Hong Kong</option><option value="FI">🇫🇮 Finland</option></select><button>Go</button><button type="button" class="ghost" id="loc" title="Use my current location">📍 My location</button></form>

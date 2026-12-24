@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://waiyipng.github.io/zip-pulse/sitemap.xml
