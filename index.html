@@ -500,21 +500,27 @@ function showDay(i) {
 /* ---------- news ---------- */
 const fetchT = (u, ms = 12000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return fetch(u, { signal: c.signal }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r; }).finally(() => clearTimeout(t)); };
 async function fetchNews(extra) {
-  const g = S, ed = (CC[g.cc] || CC.US).gn, q = `"${g.city}" ${g.st || (g.cc === 'US' ? '' : g.country)}${extra ? ` (${extra})` : ''} when:2d`;
-  const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${ed[0]}&gl=${ed[1]}&ceid=${ed[2]}`;
+  const g = S, C = CC[g.cc] || CC.US, ed = C.gn, place = g.st || (g.cc === 'US' ? '' : g.country), ex = extra ? ` (${extra})` : '';
+  // widen progressively: last 2 days -> last 7 days -> last 30 days, exact then loose city match
+  const ladder = [[`"${g.city}" ${place}${ex} when:2d`, '2 days'], [`"${g.city}" ${place}${ex} when:7d`, '7 days'], [`${g.city} ${g.state || place}${ex} when:30d`, '30 days']];
   const parseRss = xml => [...new DOMParser().parseFromString(xml, 'text/xml').querySelectorAll('item')].map(i => { const t = i.querySelector('title')?.textContent || ''; return { t, u: i.querySelector('link')?.textContent || '', s: i.querySelector('source')?.textContent || t.split(' - ').pop(), d: new Date(i.querySelector('pubDate')?.textContent || '').toISOString() }; });
   let rk = ''; try { rk = localStorage.getItem('rss2jsonKey') || ''; } catch {}
-  const tryers = [
-    async () => (await j('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(rss) + (rk ? '&api_key=' + encodeURIComponent(rk) : ''))).items.map(i => ({ t: i.title, u: i.link, s: i.author || i.title.split(' - ').pop(), d: i.pubDate.replace(' ', 'T') + 'Z' })),
-    async () => parseRss(await (await fetchT('https://api.allorigins.win/raw?url=' + encodeURIComponent(rss))).text()),
-    async () => { const d = await j(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${g.city}" ${extra ? '(' + extra + ')' : ''} sourcecountry:${(CC[g.cc] || CC.US).fips}`)}&mode=artlist&format=json&maxrecords=25&timespan=2d&sort=datedesc`); return (d.articles || []).map(a => ({ t: a.title, u: a.url, s: a.domain, d: a.seendate.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z') })); }
-  ];
-  let items = [], errs = [];
-  for (const f of tryers) { try { items = await f(); if (items.length) break; errs.push('no results'); } catch (e) { errs.push(e.message); } }
-  const ck = 'news:' + rss;
+  const nonEmpty = async (f, name) => { const r = await f(); if (!r.length) throw new Error(name + ': no results'); return r; };
+  const errs = new Set(); let items = [], win = '';
+  for (const [q, label] of ladder) {
+    const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${ed[0]}&gl=${ed[1]}&ceid=${ed[2]}`;
+    const routes = [
+      nonEmpty(async () => { const d = await j('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(rss) + (rk ? '&api_key=' + encodeURIComponent(rk) : '')); if (d.status && d.status !== 'ok') throw new Error(d.message || 'rss2json ' + d.status); return (d.items || []).map(i => ({ t: i.title, u: i.link, s: i.author || i.title.split(' - ').pop(), d: i.pubDate.replace(' ', 'T') + 'Z' })); }, 'rss2json'),
+      nonEmpty(async () => parseRss(await (await fetchT('https://api.allorigins.win/raw?url=' + encodeURIComponent(rss), 15000)).text()), 'allorigins'),
+      nonEmpty(async () => { const d = await j(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${g.city}" ${extra ? '(' + extra + ')' : ''} sourcecountry:${C.fips}`)}&mode=artlist&format=json&maxrecords=25&timespan=${label === '2 days' ? '2d' : '7d'}&sort=datedesc`); return (d.articles || []).map(a => ({ t: a.title, u: a.url, s: a.domain, d: a.seendate.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z') })); }, 'gdelt')
+    ];
+    try { items = await Promise.any(routes); win = label; break; } catch (e) { (e.errors || [e]).forEach(x => errs.add(x.message)); }
+  }
+  const ck = 'news:' + g.city + '|' + g.cc + '|' + (extra || '');
   if (items.length) { try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), items })); } catch {} }
   else { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c) { items = c.items; S.newsStale = c.t; } } catch {} }
-  if (!items.length) throw new Error('all news routes failed: ' + errs.join(' / '));
+  if (!items.length) throw new Error('every news route failed: ' + [...errs].join(' / '));
+  S.newsWin = win;
   return items.sort((a, b) => new Date(b.d) - new Date(a.d));
 }
 const newsLi = i => `<li><a target="_blank" rel="noopener" href="${esc(i.u)}">${esc(i.t.replace(/ - [^-]+$/, ''))}</a><br><small>${esc(i.s)} · ${isNaN(new Date(i.d)) ? '' : ago(i.d)}</small></li>`;
@@ -522,7 +528,7 @@ async function loadNews() {
   try {
     const items = await fetchNews(S.newsQ);
     $('#news').innerHTML = items.slice(0, 30).map(newsLi).join('') || '<li class="mute">No recent stories found.</li>';
-    $('#newsNote').textContent = S.newsStale ? 'showing saved copy from ' + ago(S.newsStale) + ' (live sources busy)' : 'auto-refreshes every 5 min'; S.newsStale = 0; stamp();
+    $('#newsNote').textContent = S.newsStale ? 'showing saved copy from ' + ago(S.newsStale) + ' (live sources busy)' : 'auto-refreshes every 5 min' + (S.newsWin && S.newsWin !== '2 days' ? ' · few stories in 2 days, showing last ' + S.newsWin : ''); S.newsStale = 0; stamp();
   } catch (e) { $('#news').innerHTML = `<li class="err">News unavailable (${esc(e.message)}). <a target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(S.city + ' ' + (S.st || S.country))}">Open Google News ↗</a></li>`; }
 }
 async function loadCrime() {
