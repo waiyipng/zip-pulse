@@ -15,6 +15,8 @@
   form{display:flex;gap:8px}
   input,select,button{background:#0b0e13;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
   input#zip{width:min(340px,60vw);font-size:15px}
+  .acw{position:relative} #sug{position:absolute;top:calc(100% + 4px);left:0;right:0;min-width:300px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #000a;z-index:50;overflow:hidden}
+  #sug div{padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--line)} #sug div:last-child{border:0} #sug div.on,#sug div:hover{background:#22304a} #sug small{display:block;color:var(--mute)}
   button{cursor:pointer;background:var(--acc);color:#04111f;border:0;font-weight:600} button.ghost{background:#0b0e13;color:var(--txt);border:1px solid var(--line);font-weight:500}
   #place{font-size:16px;font-weight:600} #stamp{color:var(--mute);margin-left:auto;font-size:12px}
   main{padding:16px 20px 40px;display:grid;grid-template-columns:repeat(12,1fr);gap:16px;max-width:1500px;margin:auto}
@@ -56,7 +58,7 @@
 <body>
 <header>
   <h1>ZIP <span>Pulse</span></h1>
-  <form id="f"><input id="zip" placeholder="Zip code or full address" aria-label="Zip code or full address" autocomplete="off"><button>Go</button><button type="button" class="ghost" id="loc" title="Use my current location">📍 My location</button></form>
+  <form id="f"><span class="acw"><input id="zip" placeholder="Zip code or full address" aria-label="Zip code or full address" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="sug"><div id="sug" role="listbox" hidden></div></span><button>Go</button><button type="button" class="ghost" id="loc" title="Use my current location">📍 My location</button></form>
   <span id="place"></span>
   <button class="ghost" id="refresh" title="Refresh all panels">↻ Refresh</button>
   <span id="stamp"></span>
@@ -102,6 +104,56 @@ let curQ = '';
 addEventListener('hashchange', () => { const z = location.hash.slice(1); if (/^\d{5}$/.test(z) && z !== curQ) go(z); });
 const start = location.hash.slice(1) || (() => { try { return localStorage.getItem('zip'); } catch { return ''; } })();
 if (start) go(start);
+
+/* ---------- address autocomplete (Photon / OpenStreetMap data) ---------- */
+const ABBR = {Alabama:'AL',Alaska:'AK',Arizona:'AZ',Arkansas:'AR',California:'CA',Colorado:'CO',Connecticut:'CT',Delaware:'DE','District of Columbia':'DC',Florida:'FL',Georgia:'GA',Hawaii:'HI',Idaho:'ID',Illinois:'IL',Indiana:'IN',Iowa:'IA',Kansas:'KS',Kentucky:'KY',Louisiana:'LA',Maine:'ME',Maryland:'MD',Massachusetts:'MA',Michigan:'MI',Minnesota:'MN',Mississippi:'MS',Missouri:'MO',Montana:'MT',Nebraska:'NE',Nevada:'NV','New Hampshire':'NH','New Jersey':'NJ','New Mexico':'NM','New York':'NY','North Carolina':'NC','North Dakota':'ND',Ohio:'OH',Oklahoma:'OK',Oregon:'OR',Pennsylvania:'PA','Rhode Island':'RI','South Carolina':'SC','South Dakota':'SD',Tennessee:'TN',Texas:'TX',Utah:'UT',Vermont:'VT',Virginia:'VA',Washington:'WA','West Virginia':'WV',Wisconsin:'WI',Wyoming:'WY'};
+let sugItems = [], sugIdx = -1, sugTimer, sugSeq = 0;
+const sugBox = () => $('#sug');
+function featToGeo(f) {
+  const p = f.properties, [lon, lat] = f.geometry.coordinates, st = ABBR[p.state] || '';
+  const city = p.city || p.town || p.village || p.district || p.county || p.name || '';
+  const zip = (String(p.postcode || '').match(/\d{5}/) || [''])[0];
+  const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+  const label = [street || (p.name !== city ? p.name : ''), city, [st, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  return { zip, city, st, state: p.state || st, lat, lon, isAddr: true, label };
+}
+function closeSug() { sugBox().hidden = true; sugItems = []; sugIdx = -1; $('#zip').setAttribute('aria-expanded', 'false'); }
+function paintSug() {
+  const b = sugBox(); if (!sugItems.length) return closeSug();
+  b.innerHTML = sugItems.map((g, i) => { const [a, ...r] = g.label.split(', '); return `<div role="option" data-i="${i}" class="${i === sugIdx ? 'on' : ''}">${esc(a)}<small>${esc(r.join(', '))}</small></div>`; }).join('');
+  b.hidden = false; $('#zip').setAttribute('aria-expanded', 'true');
+}
+async function suggest(q) {
+  const seq = ++sugSeq;
+  try {
+    const d = await j(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10&lang=en`);
+    if (seq !== sugSeq) return;
+    const seen = new Set();
+    sugItems = d.features.filter(f => f.properties.countrycode === 'US' && (f.properties.street || f.properties.housenumber || f.properties.name)).map(featToGeo).filter(g => g.label && !seen.has(g.label) && seen.add(g.label)).slice(0, 6);
+    sugIdx = -1; paintSug();
+  } catch { if (seq === sugSeq) closeSug(); }   // autocomplete is optional; typing + Enter still works
+}
+function pickSug(i) {
+  const g = sugItems[i]; if (!g) return;
+  closeSug(); curQ = g.label; $('#zip').value = g.label;
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  try { localStorage.setItem('zip', g.label); } catch {}
+  activate(g);
+}
+$('#zip').addEventListener('input', e => {
+  const q = e.target.value.trim(); clearTimeout(sugTimer);
+  if (q.length < 4 || /^\d+$/.test(q)) { sugSeq++; closeSug(); return; }
+  sugTimer = setTimeout(() => suggest(q), 300);
+});
+$('#zip').addEventListener('keydown', e => {
+  if (sugBox().hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sugIdx = (sugIdx + (e.key === 'ArrowDown' ? 1 : -1) + sugItems.length) % sugItems.length; paintSug(); }
+  else if (e.key === 'Enter' && sugIdx >= 0) { e.preventDefault(); e.stopImmediatePropagation(); pickSug(sugIdx); }
+  else if (e.key === 'Escape') closeSug();
+}, true);
+sugBox().addEventListener('mousedown', e => { const d = e.target.closest('[data-i]'); if (d) { e.preventDefault(); pickSug(+d.dataset.i); } });
+document.addEventListener('click', e => { if (!e.target.closest('.acw')) closeSug(); });
+$('#f').addEventListener('submit', () => { sugSeq++; closeSug(); }, true);
 
 const NOM = 'https://nominatim.openstreetmap.org';
 function fromNominatim(r, label) {
@@ -340,7 +392,7 @@ const km = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c 
 async function loadCams() {
   const { lat, lon, st } = S, srcs = [], notes = [];
   // NYC DOT: bundled list (their API sends no CORS header); images load live from NYC DOT
-  if (km(lat, lon, 40.73, -73.98) < 70) srcs.push(j('cameras-nyc.json').then(a => a.map(([id, n, la, lo]) => ({ n, lat: la, lon: lo, img: `https://webcams.nyctmc.org/api/cameras/${id}/image`, src: 'NYC DOT', link: 'https://webcams.nyctmc.org/' }))));
+  if (km(lat, lon, 40.73, -73.98) < 120) srcs.push(j('cameras-nyc.json').then(a => a.map(([id, n, la, lo]) => ({ n, lat: la, lon: lo, img: `https://webcams.nyctmc.org/api/cameras/${id}/image`, src: 'NYC DOT', link: 'https://webcams.nyctmc.org/' }))));
   // Caltrans: all 12 districts, keyless
   if (st === 'CA') srcs.push(Promise.allSettled([...Array(12)].map((_, i) => { const d = String(i + 1).padStart(2, '0'); return j(`https://cwwp2.dot.ca.gov/data/d${i + 1}/cctv/cctvStatusD${d}.json`); })).then(rs => rs.flatMap(r => r.status === 'fulfilled' ? r.value.data : []).map(x => x.cctv).filter(c => c && String(c.inService) === 'true' && /^https?:/.test(c.imageData?.static?.currentImageURL || '')).map(c => ({ n: `${c.location.locationName}${c.location.nearbyPlace ? ' (' + c.location.nearbyPlace + ')' : ''}`, lat: +c.location.latitude, lon: +c.location.longitude, img: c.imageData.static.currentImageURL, src: 'Caltrans', link: 'https://cwwp2.dot.ca.gov/vm/iframemap.htm' }))));
   // Windy Webcams: nationwide, needs a free key
@@ -348,12 +400,12 @@ async function loadCams() {
   if (key) srcs.push(j(`https://api.windy.com/webcams/api/v3/webcams?nearby=${lat},${lon},50&limit=20&include=location,images`, { headers: { 'x-windy-api-key': key } }).then(d => (d.webcams || []).map(w => ({ n: w.title, lat: w.location?.latitude, lon: w.location?.longitude, img: w.images?.current?.preview || w.images?.current?.thumbnail, src: 'Windy', link: 'https://www.windy.com/webcams/' + w.webcamId })).filter(c => c.img)));
   const rs = await Promise.allSettled(srcs);
   rs.forEach(r => r.status === 'rejected' && notes.push(r.reason.message));
-  const cams = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []).map(c => ({ ...c, d: km(lat, lon, c.lat, c.lon) })).filter(c => isFinite(c.d) && c.d < 40).sort((a, b) => a.d - b.d).slice(0, 12);
+  const cams = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []).map(c => ({ ...c, d: km(lat, lon, c.lat, c.lon) })).filter(c => isFinite(c.d) && c.d < 120).sort((a, b) => a.d - b.d).slice(0, 10);
   const q = encodeURIComponent(`${S.city} ${S.st}`);
   const fallback = `<div class="mute" style="grid-column:1/-1">No camera feed wired up for this area yet${notes.length ? ' (' + esc(notes.join('; ')) + ')' : ''}. Try: <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(S.state)}+511+traffic+cameras">${esc(S.state)} 511 / DOT camera map ↗</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${q}+traffic+cam+live&sp=EgJAAQ%253D%253D">YouTube live traffic cams ↗</a> · <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}+traffic+cameras">search ↗</a>. Or add a free Windy key below for nationwide coverage.</div>`;
   $('#cams').innerHTML = cams.length ? cams.map((c, k) => `<a class="cam" data-k="${k}" target="_blank" rel="noopener" href="${esc(c.link)}" style="color:inherit;text-decoration:none"><span class="num">${k + 1}</span><img loading="lazy" alt="${esc(c.n)}" data-src="${esc(c.img)}" ${c.src === 'Windy' ? 'data-nobust' : ''} src="${esc(c.img)}${c.src === 'Windy' ? '' : (c.img.includes('?') ? '&' : '?') + 't=' + Date.now()}"><div><b>${esc(c.n)}</b><small>${c.d.toFixed(1)} km · ${c.src}</small></div></a>`).join('') : fallback;
   drawCamMap(cams);
-  $('#camNote').textContent = cams.length ? 'nearest first · snapshots refresh every 10 s' : '';
+  $('#camNote').textContent = cams.length ? `10 nearest · closest is ${cams[0].d.toFixed(1)} km away · snapshots refresh every 10 s` : '';
 }
 
 function refreshCamImages() {
@@ -402,7 +454,7 @@ function drawCamMap(cams) {
   cams.forEach((c, k) => { const m = L.marker([c.lat, c.lon], { icon: icon(k + 1) }).addTo(camMap).bindTooltip(`${k + 1}. ${c.n} (${c.d.toFixed(1)} km)`); m.on('mouseover', () => hiCard(k, true)); m.on('mouseout', () => hiCard(k, false)); m.on('click', () => document.querySelector(`#cams .cam[data-k="${k}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); camMarkers.push(m); pts.push([c.lat, c.lon]); });
   if (cams.length > 1) camMap.fitBounds(pts, { padding: [30, 30], maxZoom: 16 });
   else if (cams.length === 1) camMap.setView(pts[1], 15);
-  else { const n = L.control({ position: 'bottomleft' }); n.onAdd = () => { const d = L.DomUtil.create('div'); d.style.cssText = 'background:#171c24ee;color:#e6eaf0;padding:6px 10px;border-radius:6px;font-size:12px;max-width:220px'; d.textContent = 'No camera feeds within 40 km of this location yet.'; return d; }; n.addTo(camMap); }
+  else { const n = L.control({ position: 'bottomleft' }); n.onAdd = () => { const d = L.DomUtil.create('div'); d.style.cssText = 'background:#171c24ee;color:#e6eaf0;padding:6px 10px;border-radius:6px;font-size:12px;max-width:220px'; d.textContent = 'No camera feeds found within 120 km of this location.'; return d; }; n.addTo(camMap); }
   camRO = new ResizeObserver(() => camMap && camMap.invalidateSize()); camRO.observe(el);
   setTimeout(() => camMap && camMap.invalidateSize(), 100);
 }
