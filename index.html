@@ -494,7 +494,8 @@ function showDay(i) {
   const date = d.time[i], idx = h.time.map((t, k) => t.startsWith(date) ? k : -1).filter(k => k >= 0), P = i === 0 ? S.wx.nowPts : pts(idx, 24), ic = wxIcon(d.weather_code[i], d.wind_speed_10m_max[i]);
   const rise = new Date(d.sunrise[i]), set = new Date(d.sunset[i]), tm = x => x.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), wet = P.filter(q => q.pop >= 50).length, peak = P.reduce((a, q) => q.pop > a.pop ? q : a, P[0]);
   box.innerHTML = P.length ? hourlySvg(P) : '<span class="mute">No hourly data.</span>';
-  $('#hourlyTitle').textContent = i === 0 ? 'Today · next 24 hours' : new Date(date + 'T12:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }); $('#hourlyNote').textContent = ''; back.hidden = false;
+  if (i === 0) { $('#hourlyTitle').textContent = 'Next 24 hours'; $('#hourlyNote').textContent = 'orange line = temperature (°C) · blue bars = chance of rain (%)'; back.hidden = true; }
+  else { $('#hourlyTitle').textContent = new Date(date + 'T12:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }); $('#hourlyNote').textContent = ''; back.hidden = false; }
   if (P.length) attachHover(box, P);
 }
 /* ---------- news ---------- */
